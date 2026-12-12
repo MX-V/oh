@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>抓取书签 · 合集</title>
+<style>
+  :root{--bg:#0f1115;--fg:#e8eaed;--dim:#8b93a1;--acc:#4c8dff;--line:#232733;--card:#171a21}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;padding:22px 18px 60px}
+  h1{font-size:20px;margin:0 0 6px}
+  p.lede{color:var(--dim);margin:0 0 22px;font-size:14px}
+  h2{font-size:15px;margin:26px 0 8px;color:var(--fg)}
+  h2 span{display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;background:var(--acc);color:#fff;border-radius:50%;font-size:12px;margin-right:8px;vertical-align:2px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+  code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  pre{background:#0b0d12;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:11px;line-height:1.5;overflow:auto;max-height:180px;white-space:pre-wrap;word-break:break-all;color:#9fb3d1}
+  button{appearance:none;border:0;background:var(--acc);color:#fff;font-size:15px;padding:11px 18px;border-radius:10px;width:100%;margin-top:10px;font-weight:500}
+  button:active{opacity:.8}
+  ul{padding-left:20px;margin:8px 0}
+  li{margin:5px 0}
+  .warn{border-left:3px solid #d99b2b;background:#1d1a12;padding:10px 12px;border-radius:0 8px 8px 0;font-size:13.5px;color:#e8d5ac;margin-top:14px}
+  .dim{color:var(--dim)}
+  .ok{color:#4ec98a}
+</style>
+</head>
+<body>
+
+<h1>抓取书签</h1>
+<p class="lede">给有人机验证、抓不动的站用。你在 Safari 里正常打开页面、过掉验证，点一下书签，整页源码就进剪贴板了。</p>
+
+<h2><span>1</span>复制下面这段代码</h2>
+<div class="card">
+  <pre id="code">javascript:(function(){var h=document.documentElement.outerHTML,u=location.href,s='OHURL:'+u+'\n'+h,t=document.createElement('textarea');t.value=s;t.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0';document.body.appendChild(t);t.focus();t.select();t.setSelectionRange(0,s.length);var ok=false;try{ok=document.execCommand('copy')}catch(e){}t.remove();if(ok){alert('已复制 '+h.length+' 字符\n回合集 → ＋ → 粘贴 HTML')}else{document.body.innerHTML='&lt;textarea style="position:fixed;inset:0;width:100%;height:100%;font-size:12px"&gt;'+h.replace(/&/g,'&amp;amp;').replace(/&lt;/g,'&amp;lt;')+'&lt;/textarea&gt;'}})()</pre>
+  <button id="copy">复制代码</button>
+</div>
+
+<h2><span>2</span>存成书签</h2>
+<div class="card">
+  <ul>
+    <li>Safari 底部点 <b>书签图标</b>（书本）→ 右下 <b>编辑</b></li>
+    <li>左上 <b>＋</b> → 新建书签</li>
+    <li>名称填 <code>抓页</code>，网址栏<b>粘贴</b>上面那段代码</li>
+    <li>保存</li>
+  </ul>
+</div>
+
+<div class="warn">
+  <b>粘贴后检查开头</b>：网址栏第一眼看是不是 <code>javascript:</code>。iOS 有时会把前缀吃掉，若只剩 <code>(function(){…</code>，把光标移到最前面手动补上 <code>javascript:</code> 六个字再加冒号。
+</div>
+
+<h2><span>3</span>用</h2>
+<div class="card">
+  <ul>
+    <li>Safari 打开目标站的列表页，<b>等它自己过完验证</b></li>
+    <li>点书签 → 弹出「已复制 N 字符」</li>
+    <li>回合集 → 右上 <b>＋</b> → <b>粘贴 HTML</b> → 长按粘贴</li>
+    <li>粘完自动识别，出条目列表就点保存</li>
+  </ul>
+</div>
+
+<p class="dim" style="margin-top:22px;font-size:13px">
+  说明：书签只负责「把页面源码拿下来」。视频播放仍走你在设置里配的代理，两者互不影响。<br>
+  一页一次，换分类或翻页要重新点。嫌烦就说明这个站不值得留。
+</p>
+
+<script>
+document.getElementById('copy').onclick = async () => {
+  const t = document.getElementById('code').textContent;
+  try {
+    await navigator.clipboard.writeText(t);
+    document.getElementById('copy').textContent = '已复制 ✓ 去存书签';
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    document.getElementById('copy').textContent = '已复制 ✓ 去存书签';
+  }
+};
+</script>
+</body>
+</html>

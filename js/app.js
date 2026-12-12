@@ -510,6 +510,11 @@ function renderSet() {
       <div class="hint" id="proxy-msg"></div>
     </div>
     <div class="sitem">
+      <div class="lb">抓不动的站</div>
+      <div class="ds">站点有人机验证、代理也抓不到？装一个<b>抓取书签</b>：Safari 里正常打开页面、过掉验证，点一下书签，整页源码进剪贴板，再回 <code>＋ → 粘贴 HTML</code>。
+      <br><a href="./bookmark.html" target="_blank" style="color:var(--acc)">→ 打开安装说明</a></div>
+    </div>
+    <div class="sitem">
       <div class="lb">站点管理</div>
       <div class="ds">共 ${S.sources.length} 个源。长按/点 ⋯ 可改请求头。</div>
       <button class="btn ghost" id="go-src">回到首页</button>
@@ -612,11 +617,53 @@ function openSourceCfg(s) {
 }
 
 /* ---------------- 导入（自动嗅探） ---------------- */
+
+/** 从页面里找基准地址：canonical / og:url 兜底 */
+function urlFromHtml(html) {
+  const m = String(html).match(/<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']+)/i)
+    || String(html).match(/<meta[^>]+property=["']og:url["'][^>]*content=["']([^"']+)/i)
+    || String(html).match(/<base[^>]+href=["']([^"']+)/i);
+  return m ? m[1] : '';
+}
+
+/** 识别结果面板（网址识别 / 粘贴 HTML 共用） */
+function showSniffResult(out, p) {
+  const { ls, ds, cs } = p;
+  const src = p.src;
+  out.innerHTML = `
+    <label>站点名</label>
+    <input id="s-name" value="${esc(src.name)}">
+    <div class="hint">
+      列表命中 <b>${ls.stats.count}</b> 条（<code>${esc(ls.stats.selector)}</code>）·
+      分类 ${ls.cats.length} 个 ·
+      章节 ${ds ? ds.chapters.count : '未识别'} ·
+      内容 ${cs ? cs.kind : '未识别'}
+    </div>
+    <div class="pv">${ls.preview.slice(0, 8).map((x) => `
+      <div class="p">${x.cover ? `<img src="${esc(x.cover)}" referrerpolicy="no-referrer" loading="lazy">` : ''}
+      <span>${esc(x.title)}</span></div>`).join('')}</div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="s-save">保存站点</button>
+      ${p.retry ? '<button class="btn ghost" id="s-retry">重新识别</button>' : ''}
+    </div>`;
+
+  $('#s-save', out).onclick = async () => {
+    src.name = $('#s-name', out).value.trim() || src.name;
+    await DB.saveSource(src);
+    closeModal();
+    await renderHome();
+    show('home');
+    toast('已添加「' + src.name + '」');
+  };
+  if (p.retry) $('#s-retry', out).onclick = p.retry;
+}
+
 function openImport() {
   modal('添加站点', `
     <div class="row" style="margin-bottom:6px">
       <button class="btn" id="m-url">网址识别</button>
-      <button class="btn ghost" id="m-json">粘贴 JSON</button>
+      <button class="btn ghost" id="m-html">粘贴 HTML</button>
+      <button class="btn ghost" id="m-json">JSON</button>
     </div>
     <div id="m-pane"></div>`, (body) => {
     const pane = $('#m-pane', body);
@@ -647,7 +694,38 @@ function openImport() {
         } catch (e) { toast('导入失败：' + e.message); }
       };
     };
+    const renderHtml = () => {
+      pane.innerHTML = `
+        <label>粘贴整页 HTML</label>
+        <textarea id="h-in" style="min-height:160px" placeholder="在 Safari 里点一下书签，它会自动复制；回到这里长按粘贴，粘完自动识别"></textarea>
+        <div class="hint">书签复制的内容第一行是页面地址（<code>OHURL:</code>），后面是整页源码。适用于有人机验证、抓取被拦的站。</div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="do-html">识别</button></div>
+        <div id="sniff-out"></div>`;
+      const ta = $('#h-in', pane);
+      const run = () => {
+        let raw = ta.value.trim();
+        if (!raw) return toast('还没粘东西');
+        let url = '';
+        const m = raw.match(/^OHURL:(\S+)[ \t]*\r?\n/);
+        if (m) { url = m[1]; raw = raw.slice(m[0].length); }
+        if (raw.charAt(0) === '{') {
+          try { const o = JSON.parse(raw); if (o && o.html) { raw = o.html; url = url || o.url || ''; } } catch (e) { /* 当 HTML 处理 */ }
+        }
+        if (raw.indexOf('<') < 0) return toast('这不像网页源码');
+        url = url || urlFromHtml(raw) || 'https://local.invalid/';
+        try {
+          const ls = sniffList(raw, url);
+          if (!ls.stats || !ls.stats.count) throw new Error('没找到条目：确认粘的是列表页，不是单集页');
+          const src = compose({ listUrl: url, list: ls, name: ls.name, cats: ls.cats });
+          showSniffResult($('#sniff-out', pane), { src, ls });
+        } catch (e) { toast(e.message); }
+      };
+      ta.onpaste = () => setTimeout(run, 120);
+      $('#do-html', pane).onclick = run;
+    };
+
     $('#m-url', body).onclick = renderUrl;
+    $('#m-html', body).onclick = renderHtml;
     $('#m-json', body).onclick = renderJson;
     renderUrl();
   });
@@ -678,32 +756,7 @@ async function doSniff() {
 
     const src = compose({ listUrl: lr.finalUrl, list: ls, detail: ds, content: cs, name: ls.name, cats: ls.cats });
 
-    out.innerHTML = `
-      <label>站点名</label>
-      <input id="s-name" value="${esc(src.name)}">
-      <div class="hint">
-        列表命中 <b>${ls.stats.count}</b> 条（<code>${esc(ls.stats.selector)}</code>）·
-        分类 ${ls.cats.length} 个 ·
-        章节 ${ds ? ds.chapters.count : '未识别'} ·
-        内容 ${cs ? cs.kind : '未识别'}
-      </div>
-      <div class="pv">${ls.preview.slice(0, 8).map((p) => `
-        <div class="p">${p.cover ? `<img src="${esc(p.cover)}" referrerpolicy="no-referrer" loading="lazy">` : ''}
-        <span>${esc(p.title)}</span></div>`).join('')}</div>
-      <div class="row" style="margin-top:14px">
-        <button class="btn" id="s-save">保存站点</button>
-        <button class="btn ghost" id="s-retry">换详情页重识别</button>
-      </div>`;
-
-    $('#s-save', out).onclick = async () => {
-      src.name = $('#s-name', out).value.trim() || src.name;
-      await DB.saveSource(src);
-      closeModal();
-      await renderHome();
-      show('home');
-      toast('已添加「' + src.name + '」');
-    };
-    $('#s-retry', out).onclick = () => doSniff();
+    showSniffResult(out, { src, ls, ds, cs, retry: doSniff });
   } catch (e) {
     out.innerHTML = `<div class="stat err" style="text-align:left;line-height:1.7">${esc(e.message)}</div>
       <div class="hint">常见原因：<br>
