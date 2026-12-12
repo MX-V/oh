@@ -206,4 +206,7 @@ function detectType(rule) {
   return 'html';
 }
 
-window.Rules = { fetchText, parseList, parseDetail, fillPage, detectType, parseField, PROXIES };
+const Rules = { fetchText, parseList, parseDetail, fillPage, detectType, parseField, PROXIES };
+export { Rules, fetchText, parseList, parseDetail, fillPage, detectType, parseField };
+export default Rules;
+window.Rules = Rules;
