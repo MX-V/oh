@@ -1,0 +1,23 @@
+{
+  "name": "示例-漫画站",
+  "isEditable": true,
+  "pages": [
+    {
+      "name": "最新更新",
+      "displayMode": "Collection",
+      "index": 0,
+      "listUrl": "https://mangapark.me/latest/{page:1}",
+      "listRule": {
+        "name": "Latest List Rule",
+        "item": { "selector": ".screen li" },
+        "title": { "selector": "h3", "function": "text" },
+        "cover": { "selector": "img", "param": "src", "function": "attr" },
+        "idCode": { "selector": "a", "param": "href", "function": "attr", "regex": "/manga/(.+)" }
+      },
+      "detailRule": {
+        "image": { "selector": "img", "function": "attr", "param": "data-src,src" },
+        "video": { "selector": "video source", "param": "src" }
+      }
+    }
+  ]
+}
