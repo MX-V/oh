@@ -1,76 +1,172 @@
-// IndexedDB 封装：站点规则、收藏、阅读进度、设置
-const DB_NAME = 'reader-db';
-const DB_VER = 1;
+// db.js — IndexedDB 主存储，异常/受限时自动降级到 localStorage。
+// 表：sources / favs / history（keyPath=id）、kv（keyPath=k）
+
+const NAME = 'oh-site-db';
+const VER = 1;
+const STORES = ['sources', 'favs', 'history', 'kv'];
+const LS_KEY = 'oh-site-ls';
+const OPEN_TIMEOUT = 1800;
+
 let _db = null;
+let useLS = false;
 
+/* ---------- localStorage 兜底 ---------- */
+const EMPTY = () => ({ sources: [], favs: [], history: [], kv: [] });
+function lsRead() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (!d || typeof d !== 'object') return EMPTY();
+    for (const s of STORES) if (!Array.isArray(d[s])) d[s] = [];
+    return d;
+  } catch (e) { return EMPTY(); }
+}
+function lsWrite(d) {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch (e) { /* 配额满就算了 */ }
+}
+const keyOf = (name) => (name === 'kv' ? 'k' : 'id');
+
+/* ---------- IndexedDB ---------- */
 function open() {
-  return new Promise((resolve, reject) => {
-    if (_db) return resolve(_db);
-    const req = indexedDB.open(DB_NAME, DB_VER);
-    req.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains('sites')) db.createObjectStore('sites', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('favs')) db.createObjectStore('favs', { keyPath: 'key' });
-      if (!db.objectStoreNames.contains('progress')) db.createObjectStore('progress', { keyPath: 'key' });
-      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+  if (_db) return _db;
+  _db = new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true; useLS = true;
+      reject(new Error('IndexedDB 无响应，已切换到本地存储模式'));
+    }, OPEN_TIMEOUT);
+    let r;
+    try { r = indexedDB.open(NAME, VER); }
+    catch (e) { done = true; clearTimeout(timer); useLS = true; reject(e); return; }
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const s of STORES) {
+        if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: keyOf(s) });
+      }
     };
-    req.onsuccess = () => { _db = req.result; resolve(_db); };
-    req.onerror = () => reject(req.error);
-  });
+    r.onsuccess = () => {
+      if (done) return;
+      done = true; clearTimeout(timer); resolve(r.result);
+    };
+    r.onerror = () => {
+      if (done) return;
+      done = true; clearTimeout(timer); useLS = true; reject(r.error);
+    };
+    r.onblocked = () => {
+      if (done) return;
+      done = true; clearTimeout(timer); useLS = true;
+      reject(new Error('数据库被其他标签页占用'));
+    };
+  }).catch((e) => { _db = null; throw e; });
+  return _db;
 }
 
-function tx(store, mode, fn) {
-  return open().then(db => new Promise((resolve, reject) => {
-    const t = db.transaction(store, mode);
-    const s = t.objectStore(store);
-    let result;
-    const req = fn(s);
-    if (req) req.onsuccess = () => { result = req.result; };
-    t.oncomplete = () => resolve(result);
-    t.onerror = () => reject(t.error);
-  }));
+const wrap = (r) => new Promise((res, rej) => {
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+
+async function store(name, mode = 'readonly') {
+  const db = await open();
+  return db.transaction(name, mode).objectStore(name);
 }
 
-const DB = {
-  async allSites() { return tx('sites', 'readonly', s => s.getAll()); },
-  async getSite(id) { return tx('sites', 'readonly', s => s.get(id)); },
-  async putSite(site) { return tx('sites', 'readwrite', s => s.put(site)); },
-  async delSite(id) { return tx('sites', 'readwrite', s => s.delete(id)); },
+/* ---------- 统一入口 ---------- */
+export const DB = {
+  get mode() { return useLS ? 'localStorage' : 'indexedDB'; },
 
-  async allFavs() { return tx('favs', 'readonly', s => s.getAll()); },
-  async putFav(fav) { return tx('favs', 'readwrite', s => s.put(fav)); },
-  async delFav(key) { return tx('favs', 'readwrite', s => s.delete(key)); },
-
-  async allProgress() { return tx('progress', 'readonly', s => s.getAll()); },
-  async putProgress(p) { return tx('progress', 'readwrite', s => s.put(p)); },
-
-  async getSetting(key, def) {
-    const r = await tx('settings', 'readonly', s => s.get(key));
-    return r ? r.value : def;
-  },
-  async setSetting(key, value) { return tx('settings', 'readwrite', s => s.put({ key, value })); },
-
-  // 备份：导出全部数据
-  async exportAll() {
-    const [sites, favs, progress, settings] = await Promise.all([
-      this.allSites(), this.allFavs(), this.allProgress(),
-      tx('settings', 'readonly', s => s.getAll())
-    ]);
-    return { app: 'reader-pwa', version: 1, exportedAt: new Date().toISOString(), sites, favs, progress, settings };
+  async all(name) {
+    if (useLS) return lsRead()[name] || [];
+    try { return await wrap((await store(name)).getAll()); }
+    catch (e) { useLS = true; return lsRead()[name] || []; }
   },
 
-  // 恢复：清空后写入
-  async importAll(data) {
-    if (!data || data.app !== 'reader-pwa') throw new Error('不是有效的备份文件');
-    const clear = (store) => tx(store, 'readwrite', s => s.clear());
-    await Promise.all(['sites', 'favs', 'progress', 'settings'].map(clear));
-    for (const site of (data.sites || [])) await this.putSite(site);
-    for (const f of (data.favs || [])) await this.putFav(f);
-    for (const p of (data.progress || [])) await this.putProgress(p);
-    for (const st of (data.settings || [])) await this.setSetting(st.key, st.value);
+  async get(name, key) {
+    if (useLS) return (lsRead()[name] || []).find((x) => x[keyOf(name)] === key) || null;
+    try { return await wrap((await store(name)).get(key)); }
+    catch (e) { useLS = true; return (lsRead()[name] || []).find((x) => x[keyOf(name)] === key) || null; }
+  },
+
+  async put(name, val) {
+    if (useLS) {
+      const d = lsRead(); const arr = d[name] || [];
+      const i = arr.findIndex((x) => x[keyOf(name)] === val[keyOf(name)]);
+      if (i >= 0) arr[i] = val; else arr.push(val);
+      d[name] = arr; lsWrite(d); return;
+    }
+    try { return await wrap((await store(name, 'readwrite')).put(val)); }
+    catch (e) {
+      useLS = true;
+      const d = lsRead(); const arr = d[name] || [];
+      const i = arr.findIndex((x) => x[keyOf(name)] === val[keyOf(name)]);
+      if (i >= 0) arr[i] = val; else arr.push(val);
+      d[name] = arr; lsWrite(d);
+    }
+  },
+
+  async del(name, key) {
+    if (useLS) {
+      const d = lsRead();
+      d[name] = (d[name] || []).filter((x) => x[keyOf(name)] !== key);
+      lsWrite(d); return;
+    }
+    try { return await wrap((await store(name, 'readwrite')).delete(key)); }
+    catch (e) {
+      useLS = true;
+      const d = lsRead();
+      d[name] = (d[name] || []).filter((x) => x[keyOf(name)] !== key);
+      lsWrite(d);
+    }
+  },
+
+  async clear(name) {
+    if (useLS) { const d = lsRead(); d[name] = []; lsWrite(d); return; }
+    try { return await wrap((await store(name, 'readwrite')).clear()); }
+    catch (e) { useLS = true; const d = lsRead(); d[name] = []; lsWrite(d); }
+  },
+
+  /* ---------- 业务便捷方法 ---------- */
+  async setting(k, d = null) {
+    const r = await this.get('kv', k);
+    return r ? r.v : d;
+  },
+  async setSetting(k, v) { return this.put('kv', { k, v }); },
+
+  sources() { return this.all('sources'); },
+  async saveSource(src) { src.updatedAt = Date.now(); return this.put('sources', src); },
+
+  favs() { return this.all('favs'); },
+  async toggleFav(rec) {
+    const key = rec.sourceId + '|' + rec.url;
+    const has = await this.get('favs', key);
+    if (has) { await this.del('favs', key); return false; }
+    await this.put('favs', { id: key, ...rec, at: Date.now() });
+    return true;
+  },
+  async isFav(sourceId, url) { return !!(await this.get('favs', sourceId + '|' + url)); },
+
+  history() { return this.all('history'); },
+  async touchHistory(rec) {
+    const key = rec.sourceId + '|' + rec.url;
+    const old = await this.get('history', key);
+    await this.put('history', { id: key, ...rec, at: Date.now(), times: (old && old.times || 0) + 1 });
+  },
+
+  async dropAll() { for (const s of STORES) await this.clear(s); },
+
+  async export() {
+    const out = { app: 'oh-site', version: 1, at: Date.now(), data: {} };
+    for (const s of STORES) out.data[s] = await this.all(s);
+    return out;
+  },
+  async import(json) {
+    const d = json && json.data;
+    if (!d) throw new Error('备份文件格式不对');
+    for (const s of STORES) {
+      await this.clear(s);
+      for (const row of d[s] || []) await this.put(s, row);
+    }
   }
 };
 
-export { DB };
 export default DB;
-window.DB = DB;

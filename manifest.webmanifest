@@ -1,13 +1,13 @@
 {
-  "name": "Reader - 个人内容中心",
-  "short_name": "Reader",
-  "description": "自定义规则聚合阅读漫画、图片、RSS 与直链视频",
-  "start_url": "./index.html",
+  "name": "合集",
+  "short_name": "合集",
+  "description": "把想看的站收进来，一个界面里翻目录、看视频、读图",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#12141a",
-  "theme_color": "#12141a",
+  "background_color": "#0f1116",
+  "theme_color": "#0f1116",
+  "orientation": "portrait",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]

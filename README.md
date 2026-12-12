@@ -1,99 +1,166 @@
-# Reader PWA — 个人内容聚合阅读器
+# 合集（oh-site）
 
-Yealico 平替，纯前端 PWA，漫画/图片/RSS/直链视频聚合，无站点数量限制。
+把想看的站收进来：粘一个网址 → 自动识别列表/分类/剧集/播放地址 → 一个界面里翻目录、看视频、读图。
 
-## 三种用法（按省心程度排序）
-
-### 1. 立刻用：单文件离线版（不用服务器）
-
-把 `reader-standalone.html` 这一个文件传到 iPhone（微信文件传输助手 / AirDrop / 网盘都行），在「文件」App 里点它，选 Safari 打开即可。所有代码都内嵌在这一个文件里，零依赖、不联网也能开界面。
-
-缺点：不能「添加到主屏幕」当独立 App、无 Service Worker 缓存，iOS 上从「文件」App 打开的页面部分能力受限。**适合先验证功能。**
-
-### 2. 局域网临时用：电脑起服务
-
-在本目录执行：
-```bash
-python -m http.server 8900 --bind 0.0.0.0
-```
-手机和电脑连同一 WiFi，Safari 打开 `http://电脑IP:8900/index.html`。注意这是内网地址，且电脑关机就断。
-
-### 3. 长期用：GitHub Pages（推荐）
-
-见下节。永久免费、稳定、可加到主屏幕。
+纯静态 PWA，不依赖任何后端。部署在 GitHub Pages / 任意静态托管即可。
 
 ---
 
-## 部署（GitHub Pages）
+## 一、部署（三步）
 
-1. 注册 GitHub 账号，新建一个仓库（比如 `reader`），设为 Public。
-2. 把本目录所有文件上传到仓库根目录。
-3. 仓库 → Settings → Pages → Source 选 `main` / `root` → Save。
-4. 等你拿到 `https://你的用户名.github.io/reader/` 这个链接。
+### 1. 传文件
 
-## 手机安装（iPhone）
+把本目录下**所有文件**（含 `js/` `css/` `worker/` 子目录）覆盖到你的仓库根目录，原来的旧文件可以删掉。
 
-1. **用 Safari** 打开上面的链接（微信里打开请点「···」→ 在 Safari 中打开）。
-2. 点底部分享按钮 → 「添加到主屏幕」→ 命名 → 添加。
-3. 从主屏图标打开，全屏运行，没有地址栏。
+必须保留在根目录的文件：
 
-安卓/电脑版 Chrome 条件符合会自动弹安装提示。
-
-## 加站点
-
-右上角 ＋ → 粘贴站点规则 JSON → 导入。
-
-**Yealico 原生二维码扫不出来**：它的二维码是 `v2:` 私有加密格式（解出是 64 字节二进制，非明文 JSON），无法直接还原。请用明文规则 JSON，获取途径：
-
-- Yealico 官网 <https://yealico.app> 的示例规则（如 Manga Park 那篇）直接复制；
-- 在 Yealico 编辑器里查看规则详情，转成 JSON；
-- 按下面的格式自己写。
-
-## 规则格式
-
-```json
-{
-  "name": "站点名",
-  "pages": [
-    {
-      "name": "分区名",
-      "listUrl": "https://example.com/list/{page:1}",
-      "listRule": {
-        "item":   { "selector": ".list li" },
-        "title":  { "selector": "h3", "function": "text" },
-        "cover":  { "selector": "img", "function": "attr", "param": "src" },
-        "idCode": { "selector": "a", "function": "attr", "param": "href" }
-      },
-      "detailRule": {
-        "image": { "selector": "img", "function": "attr", "param": "data-src,src" },
-        "video": { "selector": "video source", "param": "src" }
-      }
-    }
-  ]
-}
+```
+index.html  manifest.webmanifest  icon.svg  sw.js
+js/  css/  worker/
 ```
 
-- `listUrl` 里的 `{page:1}` 是分页占位符，翻页时自动替换。
-- 字段抽取支持 `function: text | attr | html`，`param` 可用逗号分隔多个候选属性，`regex` + `replacement` 做改写。
-- `{page:1}` 之外的规则字段尽量跟 Yealico 官网示例保持一致。
+### 2. 部署 Worker（必须，否则抓不到站）
 
-## 视频
+浏览器直连第三方站会被 CORS 拦，需要一个代理。
 
-- 直链 mp4/webm：直接播。
-- m3u8：iOS Safari 原生支持；其他浏览器从 CDN 加载 hls.js。
-- YouTube/B站平台页：不支持内嵌（CORS/DRM），只能跳官方客户端。
+1. 打开 <https://dash.cloudflare.com> → Workers & Pages → Create → Worker
+2. 把 `worker/worker.js` 全文粘进去 → Deploy
+3. 记下地址，形如 `https://xxx.yyy.workers.dev`
 
-## 抓取代理（重要）
+### 3. 在应用里填代理
 
-浏览器直连第三方网站会被 CORS 拦截。引擎会依次尝试：直连 → allorigins → codetabs → corsproxy.io。设置里可填自己的代理，格式 `https://your-proxy/?url={url}`。
+打开站点 → 底部「设置」→ 抓取代理 → 填：
 
-公共代理不稳定，只适合个人轻量使用。
+```
+https://xxx.yyy.workers.dev/?url={url}
+```
 
-## 备份
+点「测试」，看到这样才算装对：
 
-设置 → 导出备份，生成 JSON 存到「文件」App 或 iCloud。iPhone 上 Safari 可能静默清理站点数据，建议导入新规则后、每月、系统更新前各备份一次。恢复用「导入备份」。
+```
+✓ 代理 通路正常，820ms，收到 48614 字节 · ✓ 支持 HLS 分片重写
+```
 
-## 注意
+末尾那半句是**能力检测**（Worker 里的 `?ping=1`）。如果显示「不支持 m3u8 重写的旧版」，说明部署的还是上一版 worker.js，HLS 站会播不了，**重新粘贴部署一次**即可。
 
-- 仅供个人学习研究使用，请遵守目标网站条款与当地法律。
-- 规则依赖网站结构，网站改版后需更新规则——这是泛化抓取类工具的通病。
+> 免费版每天 10 万次请求。mp4 只算 1 次；HLS 是一话一次播放列表 + 每 2~6 秒一个分片，一部 45 分钟的剧约 600~1200 次，一天能看几十部，够用。
+
+iPhone 上建议**先删掉旧的主屏图标再重新添加**，否则 Service Worker 还在跑旧缓存。
+
+---
+
+## 二、使用
+
+### 添加站点
+
+右上角 `＋` → 填网址 → 开始识别。
+
+| 输入框 | 是否必填 | 作用 |
+|---|---|---|
+| 列表页 | **必填** | 有多个条目的分类页，能自动学出「条目 / 标题 / 封面 / 链接 / 分页」 |
+| 详情页 | 建议填 | 有剧集列表的页面，能学出「章节选择器」 |
+| 播放页 | 可选 | 能学出「播放器位置」，不填也能在点开时自动识别 |
+
+识别完会显示预览（封面 + 标题 + 命中数量），确认无误点「保存站点」。
+
+> **列表页尽量填「带分页的分类页」**，不要填首页。首页通常没有分页链接，学不出 `{page}` 模板，只能看第一屏。
+
+### 实测样本（4kcz）
+
+| 项 | 结果 |
+|---|---|
+| 列表页 | `https://www.4kcz.com/movie_bt/` |
+| 识别条目 | 20 条/页，选择器 `div.bt_img.mi_ne_kd li` |
+| 分类 | 7 个（最新电影/国产剧/美剧/韩剧/番剧…） |
+| 分页 | `https://www.4kcz.com/movie_bt/page/{page:1}` |
+| 剧集 | `div.paly_list_btn a` |
+| 播放 | 播放页 → iframe → 播放器 HTML 里的 mp4 直链，`HTTP 200 video/mp4` |
+
+---
+
+## 三、它是怎么工作的
+
+```
+网址 → 抓 HTML → 嗅探四段规则 → 存成「源」
+                                     │
+        ┌────────────────────────────┼────────────────────────────┐
+        ▼                            ▼                            ▼
+    list（列表）                 detail（剧集）              content（内容）
+    item/title/cover/link        chapter.item/title/link     image / hls / mp4 / iframe
+```
+
+**去广告的原理**：不渲染原页面，只取媒体地址。横幅、浮层、贴片广告所在的 DOM 和 iframe 根本不会被加载，所以不存在"过滤"，是直接不产生。
+
+**HLS 为什么要改 m3u8**：播放列表里的分片写的是相对路径（`seg0.ts`、`../keys/key.bin`）。浏览器拿到的播放列表来自 `worker.dev/?url=...`，它会以 `worker.dev` 为基准去拼分片地址，结果 404。所以 Worker 在返回 m3u8 前逐行重写：
+
+```
+seg0.ts                          → https://worker.dev/?url=<源站绝对地址>&referer=...
+#EXT-X-KEY:URI="../keys/key.bin" → URI="https://worker.dev/?url=<源站绝对地址>&referer=..."
+```
+
+子播放列表、密钥、`#EXT-X-MAP` 初始化段全部同样处理；Cookie 只回传同站，跨 CDN 时自动剥离。已经是代理地址的不再二次包装。
+
+**四种内容渲染器**：
+
+| kind | 渲染方式 | 说明 |
+|---|---|---|
+| `image` | 图片流 | 只加载 `<img>`，最干净 |
+| `mp4` | 原生 `<video>` | 支持倍速、进度记忆、画中画 |
+| `hls` | 原生 或 hls.js | iOS 原生可播，桌面自动加载 hls.js；分片由 Worker 重写后转发 |
+| `iframe` | 自动再抓一跳 | 从播放器 HTML 里取直链，不嵌 iframe |
+
+---
+
+## 四、边界（这些做不到）
+
+| 情况 | 结果 | 原因 |
+|---|---|---|
+| Cloudflare 人机验证（`cf-mitigated: challenge`） | ❌ | 需要执行 JS + 设备指纹，纯前端无解 |
+| 内容由 JS 动态渲染 | ❌ | 拿到的 HTML 是空壳 |
+| 需要登录 / 付费 | ❌ | 没有账号态 |
+| m3u8 经代理 | ✅ | 已重写分片地址；AES-128 加密流、多层嵌套播放列表实测可播 |
+| m3u8 播放列表本身需要 Cookie | ⚠️ | 可配，但签名字幕/密钥服务器换域名时可能被剥离 |
+| 图片防盗链（校验 Referer） | ⚠️ | 封面可能空白，可配 Cookie 缓解 |
+| 视频签名过期 | ⚠️ | 每次播放实时解析，不缓存地址 |
+| DRM（Widevine / FairPlay） | ❌ | 需要授权服务器与证书，不是抓地址能解决的 |
+
+判断一个站能不能用：终端跑
+
+```bash
+curl -sL "网址" -o /dev/null -D - | grep -i "cf-mitigated"
+```
+
+有输出就别试了。
+
+---
+
+## 五、数据与隐私
+
+- 源、收藏、历史**只存在本机浏览器**（IndexedDB，异常时自动降级 localStorage）
+- Cookie 只发给该站点自己的域名，请求第三方 CDN 时自动剥离
+- 换设备请「设置 → 导出备份」
+
+---
+
+## 六、改代码后注意
+
+`sw.js` 里的 `CACHE = 'oh-site-v5'`，**改了 js/css 就把版本号加一**，否则已安装的 PWA 会一直用旧文件。
+
+调试用深链：`index.html#set` 直接进设置，`#fav` 进收藏。
+
+---
+
+## 七、目录
+
+```
+index.html            界面骨架
+css/style.css         全部样式（深色，单文件）
+js/app.js             视图与交互
+js/source.js          源的组装 + 列表/详情/内容执行
+js/sniff.js           自动嗅探（列表/分类/详情/内容）
+js/match.js           规则求值（选择器 + 函数 + 正则 + 模板）
+js/net.js             抓取层（代理 / 编码 / 盾检测）
+js/db.js              存储（IndexedDB + localStorage 降级）
+sw.js                 应用外壳缓存
+worker/worker.js      Cloudflare 代理（抓取 + Range 转发 + m3u8 重写）
+```
