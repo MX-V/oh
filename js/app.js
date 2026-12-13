@@ -1,15 +1,15 @@
 // app.js — 视图与交互。以「源」为中心：源 → 列表 → 详情 → 内容(视频/图片)
 
-import DB from './db.js?v=8';
-import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=8';
-import { fill, abs } from './match.js?v=8';
+import DB from './db.js?v=9';
+import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=9';
+import { fill, abs } from './match.js?v=9';
 import {
   compose, fetchList, fetchDetail, resolveContent, previewList,
   getProxy, setProxy, sniffList, sniffDetail, sniffContent
-} from './source.js?v=8';
+} from './source.js?v=9';
 import {
   cmsCats, cmsList, cmsDetail, cmsResolve, cmsProbe, newCmsSource, normalizeApi
-} from './cms.js?v=8';
+} from './cms.js?v=9';
 
 /* ---------------- 基础工具 ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -635,7 +635,7 @@ function renderSet() {
       <button class="btn danger" id="wipe">清空所有数据</button>
     </div>
     <div class="sitem">
-      <div class="ds" style="text-align:center;opacity:.55">合集 v8 · 支持网页源 / API 源 / 粘贴 HTML</div>
+      <div class="ds" style="text-align:center;opacity:.55">合集 v9 · 支持网页源 / API 源 / 粘贴 HTML</div>
     </div>`;
 
   $('#proxy-save').onclick = () => {

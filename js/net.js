@@ -108,7 +108,7 @@ export async function grab(target, opt = {}) {
 function buildErrorTip(errs, hasProxy) {
   const joined = errs.join(' / ');
   const blocked = /验证|403|拦截/.test(joined);
-  if (blocked) return '抓取失败：' + joined + '。该站有反爬，网页抓不了 → 改用「＋ → API 源」。
+  if (blocked) return '抓取失败：' + joined + '。该站有反爬，网页抓不了 → 改用「＋ → API 源」。';
   if (!hasProxy) {
     const onlyLocal = errs.every((s) => s.startsWith('直连') || /codetabs|allorigins/.test(s));
     if (onlyLocal) return '抓取失败：' + joined + '。多半是跨域被拦，请在「设置 → 抓取代理」填一个 Worker 地址。';

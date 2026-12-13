@@ -1,8 +1,8 @@
 // source.js — 源模型的组装与运行时执行（列表 / 详情 / 内容解析）。
 
-import { grab, UA_IOS } from './net.js?v=8';
-import { qsa, field, fieldAll, fill, idOf, abs } from './match.js?v=8';
-import { parseDoc, sniffList, sniffDetail, sniffContent } from './sniff.js?v=8';
+import { grab, UA_IOS } from './net.js?v=9';
+import { qsa, field, fieldAll, fill, idOf, abs } from './match.js?v=9';
+import { parseDoc, sniffList, sniffDetail, sniffContent } from './sniff.js?v=9';
 
 export function getProxy() {
   try { return localStorage.getItem('oh.proxy') || ''; } catch (e) { return ''; }

@@ -1,7 +1,7 @@
 // sniff.js — 一个 URL 进来，吐出「列表 / 分类 / 详情 / 内容」四段规则。
 // 纯 DOM 启发式，不依赖任何服务端。
 
-import { qsa, txt, abs, field } from './match.js?v=8';
+import { qsa, txt, abs, field } from './match.js?v=9';
 
 const HASHY = /^[a-f0-9]{8,}$|^(css|sc|jsx|emotion)-|^_[a-z0-9]{6,}$/i;
 const SKIP = new Set(['script', 'style', 'svg', 'path', 'noscript', 'br', 'hr', 'head', 'meta', 'link', 'template']);
