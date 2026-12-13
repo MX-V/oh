@@ -10,7 +10,7 @@
 //   第01集$https://x/1.m3u8#第02集$https://x/2.m3u8$$$线路B$https://y/1.m3u8
 //   "#" 分集，"$$$" 分线路，与 vod_play_from 一一对应。
 
-import { grab, UA_IOS } from './net.js?v=9';
+import { grab, UA_IOS } from './net.js?v=10';
 
 const EP_SEP = '#';
 const GROUP_SEP = '$$$';
@@ -180,6 +180,12 @@ export async function cmsDetail(src, item, opt = {}) {
   if (!v) throw new Error('接口没有返回这部片子的信息（可能已下架）');
 
   const routes = parseRoutes(v.vod_play_from, v.vod_play_url);
+  // 直链（.m3u8/.mp4）优先：少一次抓页，且移动端原生播放器成功率更高
+  const isDirect = (rt) => {
+    const u = (rt.eps[0] && rt.eps[0].url) || '';
+    return /\.(m3u8|mp4)(\?|#|$)/i.test(u) ? 0 : 1;
+  };
+  routes.sort((a, b) => isDirect(a) - isDirect(b));
   return {
     title: String(v.vod_name || item.title || '').trim(),
     intro: cleanText(v.vod_content || v.vod_blurb || v.vod_des || ''),

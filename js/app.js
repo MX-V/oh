@@ -1,15 +1,15 @@
 // app.js — 视图与交互。以「源」为中心：源 → 列表 → 详情 → 内容(视频/图片)
 
-import DB from './db.js?v=9';
-import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=9';
-import { fill, abs } from './match.js?v=9';
+import DB from './db.js?v=10';
+import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=10';
+import { fill, abs } from './match.js?v=10';
 import {
   compose, fetchList, fetchDetail, resolveContent, previewList,
   getProxy, setProxy, sniffList, sniffDetail, sniffContent
-} from './source.js?v=9';
+} from './source.js?v=10';
 import {
   cmsCats, cmsList, cmsDetail, cmsResolve, cmsProbe, newCmsSource, normalizeApi
-} from './cms.js?v=9';
+} from './cms.js?v=10';
 
 /* ---------------- 基础工具 ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -424,24 +424,56 @@ function proxied(url, ref) {
   return buildProxyUrl(p, url, { referer: ref || S.src.home });
 }
 
+function buildTries(url, idx) {
+  if (S.src.kind !== 'cms' || !S.detail || !Array.isArray(S.detail.routes) || !S.detail.routes.length) {
+    return [{ url, name: '默认线路' }];
+  }
+  const routes = S.detail.routes;
+  const cur = routes.findIndex((rt) => (rt.eps || []).some((e) => e.url === url));
+  const curTitle = (cur >= 0 && routes[cur].eps[idx]) ? routes[cur].eps[idx].title : '';
+  const out = [{ url, name: (cur >= 0 ? routes[cur].name : '当前线路') || '当前线路' }];
+  routes.forEach((rt, i) => {
+    if (i === cur) return;
+    const ep = (typeof idx === 'number' && rt.eps[idx]) ? rt.eps[idx] : rt.eps.find((e) => e.title && e.title === curTitle);
+    if (ep && ep.url) out.push({ url: ep.url, name: rt.name || ('线路 ' + (i + 1)) });
+  });
+  return out;
+}
+
 async function playOrRead(url, preSniff, preFetch, label, idx) {
-  const c = preSniff || S.src.content || {};
   const isCms = S.src.kind === 'cms';
   try {
-    if (!preSniff) {
-      show('play', label || S.item?.title || '播放');
-      $('#pinfo').innerHTML = '<div class="loading"><i class="spin"></i>解析播放地址…</div>';
-    }
-    const r = isCms
-      ? await cmsResolve(url, { proxy: getProxy() })
-      : await resolveContent(S.src, url, preFetch);
-    if (r.kind === 'image') {
-      renderReader(r.images, label);
-      return;
-    }
     show('play', label || S.item?.title || '播放');
-    // API 源给的是 CDN 直链，本身带跨域许可，别再套一层代理（多一跳反而更慢更容易失败）
-    await playMedia(r.url, r.kind, url, isCms);
+    $('#pinfo').innerHTML = '<div class="loading"><i class="spin"></i>解析播放地址…</div>';
+
+    const tries = buildTries(url, idx);
+    let r = null;
+    let ok = false;
+    let lastErr = null;
+    for (let i = 0; i < tries.length; i++) {
+      const t = tries[i];
+      if (i > 0) {
+        toast('没播起来，换线路：' + t.name);
+        $('#pinfo').innerHTML = '<div class="loading"><i class="spin"></i>换线路重试（' + esc(t.name) + '）…</div>';
+      }
+      try {
+        r = isCms
+          ? await cmsResolve(t.url, { proxy: getProxy() })
+          : await resolveContent(S.src, t.url, preFetch);
+        if (r.kind === 'image') {
+          renderReader(r.images, label);
+          return;
+        }
+        ok = await playMedia(r.url, r.kind, t.url, isCms);
+        if (ok) break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!ok) {
+      throw new Error('这个源没播起来' + (lastErr ? '：' + lastErr.message : '（线路都试过了，可能需要登录，或该片已下架）'));
+    }
+
     const chs = (S.detail && S.detail.chapters) || [];
     const next = (typeof idx === 'number' && idx >= 0) ? chs[idx + 1] : null;
     $('#pinfo').innerHTML = `<h3>${esc(label || S.item?.title || '播放')}</h3>
@@ -488,7 +520,8 @@ async function playMedia(url, kind, pageUrl, direct) {
   // 只有 iOS / Safari 才是真原生 HLS，其余一律交给 hls.js。
   const nativeHls = (isIOS || isSafari) && !!v.canPlayType('application/vnd.apple.mpegurl');
   v.removeAttribute('src');
-  if (v._hls) { v._hls.destroy(); v._hls = null; }
+  try { v.load(); } catch (e) { /* ignore */ }
+  if (v._hls) { try { v._hls.destroy(); } catch (e) { /* ignore */ } v._hls = null; }
 
   // m3u8 里的分片是相对路径，必须由代理重写成绝对地址才能播
   if (!direct && kind === 'hls' && getProxy() && !/\.m3u8($|\?)/i.test(src)) {
@@ -497,22 +530,38 @@ async function playMedia(url, kind, pageUrl, direct) {
 
   if (kind === 'hls' && !nativeHls) {
     await loadHls();
-    startHls(v, src, false);
-  } else {
-    v.src = src;
-    v.addEventListener('error', () => {
-      toast(kind === 'hls'
-        ? 'HLS 加载失败：确认 Worker 已更新为支持 m3u8 重写的版本'
-        : '视频加载失败：该站可能校验 Referer，请在设置里配好抓取代理');
-    }, { once: true });
+    return new Promise((resolve) => startHls(v, src, false, resolve));
   }
-  v.play().catch(() => { });
+
+  // 原生播放（iOS/Safari）或 mp4：等到 loadedmetadata 才算成功，失败/超时返回 false
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
+    function fin(ok) {
+      if (done) return;
+      done = true;
+      v.removeEventListener('loadedmetadata', onOk);
+      v.removeEventListener('error', onErr);
+      if (timer) clearTimeout(timer);
+      resolve(ok);
+    }
+    const onOk = () => fin(true);
+    const onErr = () => fin(false);
+    v.addEventListener('loadedmetadata', onOk);
+    v.addEventListener('error', onErr);
+    timer = setTimeout(() => fin(v.readyState >= 1), 12000);
+    v.src = src;
+    v.play().catch(() => {});
+  });
 }
 
 /** 建 hls.js 实例；工作线程模式失败时自动退回主线程重来一次 */
-function startHls(v, src, noWorker) {
+function startHls(v, src, noWorker, onResult) {
+  let done = false;
+  const fin = (ok) => { if (done) return; done = true; if (onResult) onResult(ok); };
   const hls = new window.Hls({ enableWorker: !noWorker, lowLatencyMode: false });
   let retriedLoad = false;
+  hls.on(window.Hls.Events.MANIFEST_PARSED, () => fin(true));
   hls.on(window.Hls.Events.ERROR, (e, d) => {
     if (!d.fatal) return;
     if (d.type === 'networkError' && !retriedLoad) {
@@ -523,9 +572,10 @@ function startHls(v, src, noWorker) {
     }
     if (!noWorker) {
       try { hls.destroy(); } catch (err) { /* ignore */ }
-      startHls(v, src, true);
+      startHls(v, src, true, fin);
       return;
     }
+    fin(false);
     toast('播放失败：' + (d.details || d.type));
   });
   hls.loadSource(src);
@@ -635,7 +685,7 @@ function renderSet() {
       <button class="btn danger" id="wipe">清空所有数据</button>
     </div>
     <div class="sitem">
-      <div class="ds" style="text-align:center;opacity:.55">合集 v9 · 支持网页源 / API 源 / 粘贴 HTML</div>
+      <div class="ds" style="text-align:center;opacity:.55">合集 v10 · 支持网页源 / API 源 / 粘贴 HTML</div>
     </div>`;
 
   $('#proxy-save').onclick = () => {
