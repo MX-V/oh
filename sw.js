@@ -1,8 +1,8 @@
 // sw.js — 只缓存应用外壳，源数据/图片/视频一律走网络
-const CACHE = 'oh-site-v6';
+const CACHE = 'oh-site-v7';
 const SHELL = [
   './', './index.html', './css/style.css',
-  './js/app.js', './js/db.js', './js/net.js', './js/match.js', './js/sniff.js', './js/source.js', './js/hls.min.js',
+  './js/app.js', './js/db.js', './js/net.js', './js/match.js', './js/sniff.js', './js/source.js', './js/cms.js', './js/hls.min.js',
   './manifest.webmanifest', './icon.svg'
 ];
 

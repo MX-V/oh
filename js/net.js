@@ -91,7 +91,10 @@ export async function grab(target, opt = {}) {
         e.challenge = ch;
         throw e;
       }
-      return { text, finalUrl: res.url || target, via: step.name, status: res.status };
+      // 走代理时 res.url 是代理自己的地址，拿它当基准会把相对路径拼到代理域名上，
+      // 所以这里返回原始目标地址（代理只转发，不改写页面里的相对路径）。
+      const finalUrl = step.name === '代理' ? target : (res.url || target);
+      return { text, finalUrl, via: step.name, status: res.status };
     } catch (e) {
       if (e.name === 'AbortError') { errs.push(step.name + ':超时'); continue; }
       errs.push(step.name + ':' + e.message);
@@ -137,9 +140,10 @@ export async function pingProxy(proxy) {
   }
 }
 
-/** 探测代理是否可用（设置页用） */
+/** 探测代理是否可用（设置页用）。采样地址要选「对机房 IP 友好」的，
+ *  用视频站会被它的 WAF 拦，测出来是失败，其实代理是好的。 */
 export async function testProxy(proxy, sampleUrl) {
-  const url = sampleUrl || 'https://www.4kcz.com/';
+  const url = sampleUrl || 'https://www.cloudflare.com/cdn-cgi/trace';
   const t0 = performance.now();
   const r = await grab(url, { proxy, timeout: 12000 });
   const ping = await pingProxy(proxy);

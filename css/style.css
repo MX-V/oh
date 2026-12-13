@@ -69,6 +69,9 @@ body.searching #v-browse{padding-top:calc(var(--bar) + var(--st) + 58px)}
 .star{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;
   background:rgba(0,0,0,.55);display:grid;place-items:center;font-size:14px;color:#fff;backdrop-filter:blur(4px)}
 .star.on{color:var(--warn)}
+.thumb .sub{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 4px;font-size:10.5px;line-height:1.2;
+  color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.78));
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* 详情 */
 .dhead{display:flex;gap:14px;margin-bottom:16px}
@@ -104,6 +107,14 @@ body.searching #v-browse{padding-top:calc(var(--bar) + var(--st) + 58px)}
 .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line)}
 .btn.danger{background:transparent;color:var(--danger);border:1px solid rgba(255,92,92,.35)}
 .row{display:flex;gap:10px;flex-wrap:wrap}
+.tabs2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.tabs2 .btn{width:100%;padding:11px 8px;font-size:13.5px}
+.routes{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
+.routes::-webkit-scrollbar{display:none}
+.route{flex:none;padding:6px 12px;border-radius:14px;background:var(--card2);border:1px solid var(--line);
+  font-size:12px;color:var(--mut);white-space:nowrap}
+.route.on{border-color:var(--acc);color:var(--acc)}
+.dhead .dmeta{font-size:11.5px;color:var(--mut);margin:-2px 0 6px;opacity:.85}
 
 /* 底部 tab */
 #tabs{position:fixed;bottom:0;left:0;right:0;height:calc(var(--tab) + var(--sb));padding-bottom:var(--sb);

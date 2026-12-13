@@ -7,6 +7,9 @@ import {
   compose, fetchList, fetchDetail, resolveContent, previewList,
   getProxy, setProxy, sniffList, sniffDetail, sniffContent
 } from './source.js';
+import {
+  cmsCats, cmsList, cmsDetail, cmsResolve, cmsProbe, newCmsSource, normalizeApi
+} from './cms.js';
 
 /* ---------------- 基础工具 ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -39,6 +42,7 @@ const S = {
   src: null,          // 当前源
   catIdx: -1,
   page: 1,
+  pages: 1,
   items: [],
   nextUrl: '',
   loading: false,
@@ -79,10 +83,10 @@ async function renderHome() {
   for (const s of S.sources) {
     const d = document.createElement('div');
     d.className = 'scard';
-    d.innerHTML = `<div class="si">◫</div>
+    d.innerHTML = `<div class="si">${s.kind === 'cms' ? '⌁' : '◫'}</div>
       <div style="flex:1;min-width:0">
         <div class="nm">${esc(s.name)}</div>
-        <div class="mt">${esc(s.domain || '')} · ${(s.cats || []).length} 个分类</div>
+        <div class="mt">${s.kind === 'cms' ? 'API 源' : esc(s.domain || '')} · ${(s.cats || []).length} 个分类</div>
       </div>
       <button class="more" data-act="cfg">⋯</button>`;
     d.onclick = (e) => {
@@ -99,10 +103,20 @@ async function openSource(s) {
   S.catIdx = -1;
   S.items = [];
   S.page = 1;
+  S.pages = 1;
   S.nextUrl = '';
   S.query = '';
-  renderCats();
   show('browse', s.name);
+
+  // API 源第一次进来要现拉分类
+  if (s.kind === 'cms' && !(s.cats && s.cats.length)) {
+    $('#gstat').innerHTML = '<div class="loading"><i class="spin"></i>读取分类…</div>';
+    try {
+      s.cats = await cmsCats(s, { proxy: getProxy() });
+      await DB.saveSource(s);
+    } catch (e) { /* 分类拉不到也还能列全部，错误留给列表那步报 */ }
+  }
+  renderCats();
   await loadPage(1, false);
 }
 
@@ -131,32 +145,54 @@ function listTpl() {
 }
 
 function hasNext() {
+  if (S.src && S.src.kind === 'cms') return S.page < (S.pages || 1);
   return / \{page/.test(' ' + listTpl()) || !!S.nextUrl;
 }
 
+let pageSeq = 0;
 async function loadPage(page, append) {
-  if (S.loading) return;
+  // 用序号而不是 loading 标志：搜索/切分类时允许新请求直接取代旧请求，
+  // 否则旧请求还没回来，新的就被 if (S.loading) return 吞掉了。
+  const my = ++pageSeq;
   S.loading = true;
   const stat = $('#gstat');
   if (!append) { $('#grid').innerHTML = ''; stat.innerHTML = '<div class="loading"><i class="spin"></i>加载中…</div>'; }
   try {
-    const r = await fetchList(S.src, page, listTpl());
-    const items = r.items.filter((it) => !S.query || it.title.toLowerCase().includes(S.query.toLowerCase()));
+    const isCms = S.src.kind === 'cms';
+    const r = isCms
+      ? await cmsList(S.src, {
+        page,
+        typeId: (S.catIdx >= 0 && S.src.cats[S.catIdx]) ? S.src.cats[S.catIdx].id : '',
+        wd: S.query
+      }, { proxy: getProxy() })
+      : await fetchList(S.src, page, listTpl());
+    if (my !== pageSeq) return;
+
+    // API 源的结果由服务端筛过了，别再本地过滤一遍
+    const items = isCms ? r.items : r.items.filter((it) => !S.query || it.title.toLowerCase().includes(S.query.toLowerCase()));
     if (append) S.items = S.items.concat(items); else S.items = items;
     S.page = page;
+    S.pages = r.pages || 1;
     S.nextUrl = r.nextUrl || '';
-    renderGrid(append ? items : S.items);
+    // 注意第二个参数必须一起传：只传 items 会让 renderGrid 以为是要整页重绘，把上一页清掉
+    renderGrid(append ? items : S.items, append);
+
     if (!S.items.length) {
-      stat.innerHTML = `<div class="stat err">没有解析到条目，可能是规则失效或该分类为空</div>`;
+      stat.innerHTML = `<div class="stat err">${isCms && S.query
+        ? '没搜到「' + esc(S.query) + '」（这个源的接口可能不支持搜索）'
+        : '这个分类下没有内容，换个分类试试'}</div>`;
+    } else if (isCms) {
+      stat.textContent = `第 ${S.page}/${S.pages} 页 · 已加载 ${S.items.length} 条` + (hasNext() ? ' · 继续下滑' : '');
     } else {
       stat.textContent = `已加载 ${S.items.length} 条` + (hasNext() ? ' · 继续下滑' : '');
     }
   } catch (e) {
+    if (my !== pageSeq) return;
     stat.innerHTML = `<div class="stat err">${esc(e.message)}<button class="retry" id="gretry">重试</button></div>`;
     const b = $('#gretry');
     if (b) b.onclick = () => loadPage(page, append);
   } finally {
-    S.loading = false;
+    if (my === pageSeq) S.loading = false;
   }
 }
 
@@ -187,6 +223,7 @@ function renderGrid(items, append = false) {
     d.dataset.url = it.url;
     d.innerHTML = `<div class="thumb">
         ${it.cover ? `<img src="${esc(it.cover)}" loading="lazy" referrerpolicy="no-referrer" alt="">` : '<div class="ph">▢</div>'}
+        ${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ''}
         <button class="star" data-act="fav">☆</button>
       </div>
       <div class="ct">${esc(it.title)}</div>`;
@@ -239,6 +276,7 @@ document.addEventListener('error', (e) => {
 async function openItem(it) {
   S.item = it;
   S.detail = null;
+  if (S.src && S.src.kind === 'cms') return openCmsItem(it);
   show('detail', it.title);
   $('#dhead').innerHTML = `<div class="dhead">
       <div class="cov">${it.cover ? `<img src="${esc(it.cover)}" referrerpolicy="no-referrer">` : ''}</div>
@@ -283,6 +321,29 @@ async function openItem(it) {
   }
 }
 
+/* ---- API 源（苹果CMS 接口）的详情 ---- */
+async function openCmsItem(it) {
+  show('detail', it.title);
+  $('#dhead').innerHTML = `<div class="dhead">
+      <div class="cov">${it.cover ? `<img src="${esc(it.cover)}" referrerpolicy="no-referrer">` : ''}</div>
+      <div class="info"><h2>${esc(it.title)}</h2><div class="intro">正在读取…</div></div>
+    </div>`;
+  $('#dchap').innerHTML = '<div class="loading"><i class="spin"></i>读取中…</div>';
+  $('#dstat').textContent = '';
+
+  try {
+    const d = await cmsDetail(S.src, it, { proxy: getProxy() });
+    S.detail = d;
+    if (!d.chapters.length) throw new Error('接口没有给出可播放的集数（可能是空源）');
+    renderDetail(d);
+  } catch (e) {
+    $('#dchap').innerHTML = '';
+    $('#dstat').innerHTML = `<div class="stat err">${esc(e.message)}<button class="retry" id="dretry">重试</button></div>`;
+    const b = $('#dretry');
+    if (b) b.onclick = () => openCmsItem(it);
+  }
+}
+
 function applyContent(src, c) {
   src.content = { kind: c.kind || 'unknown' };
   if (c.iframeSel) src.content.iframeSel = c.iframeSel;
@@ -294,11 +355,16 @@ function applyContent(src, c) {
 
 function renderDetail(d, partial) {
   const it = S.item;
+  if (d.cover) it.cover = d.cover;
+
+  const meta = [d.year, d.area, d.remark].filter(Boolean).join(' · ');
+  const fallback = d.chapters?.length ? `共 ${d.chapters.length} 集` : '暂无简介';
   $('#dhead').innerHTML = `<div class="dhead">
       <div class="cov">${it.cover ? `<img src="${esc(it.cover)}" referrerpolicy="no-referrer">` : ''}</div>
       <div class="info">
         <h2>${esc(d.title || it.title)}</h2>
-        <div class="intro${d.intro ? '' : ' dim'}">${esc(d.intro || ((S.src.domain || '') + (d.chapters?.length ? ' · 共 ' + d.chapters.length + ' 集' : '')))}</div>
+        ${meta ? `<div class="dmeta">${esc(meta)}</div>` : ''}
+        <div class="intro${d.intro ? '' : ' dim'}">${esc(d.intro || fallback)}</div>
         <div class="row" style="margin-top:10px">
           <button class="btn ghost" id="fav-btn">☆ 收藏</button>
         </div>
@@ -312,13 +378,31 @@ function renderDetail(d, partial) {
     }; }
   });
 
+  const routes = (d.routes && d.routes.length > 1) ? d.routes : null;
+  if (routes && d._ri == null) d._ri = 0;
+  const routeBar = routes
+    ? `<div class="routes">${routes.map((r, i) =>
+      `<button class="route${i === d._ri ? ' on' : ''}" data-r="${i}">${esc(r.name)}</button>`).join('')}</div>`
+    : '';
+
   const chs = d.chapters || [];
-  $('#dchap').innerHTML = chs.length
-    ? chs.map((c, i) => `<button class="chip" data-i="${i}">${esc(c.title || ('第 ' + (i + 1) + ' 集'))}</button>`).join('')
-    : '<div class="stat">没有章节，直接播放</div>';
-  $('#dstat').textContent = chs.length ? `${chs.length} 个章节` : '';
+  $('#dchap').innerHTML = routeBar + (chs.length
+    ? `<div class="chaps">${chs.map((c, i) => `<button class="chip" data-i="${i}">${esc(c.title || ('第 ' + (i + 1) + ' 集'))}</button>`).join('')}</div>`
+    : '<div class="stat">没有章节，直接播放</div>');
+  $('#dstat').textContent = chs.length
+    ? `${chs.length} 集${routes ? ' · ' + routes.length + ' 条线路' : ''}`
+    : '';
 
   $('#dchap').onclick = (e) => {
+    const rb = e.target.closest('.route');
+    if (rb) {
+      const ri = Number(rb.dataset.r);
+      if (ri === d._ri) return;
+      d._ri = ri;
+      d.chapters = routes[ri].eps;
+      renderDetail(d, true);
+      return;
+    }
     const b = e.target.closest('.chip');
     if (!b) return;
     const idx = Number(b.dataset.i);
@@ -342,18 +426,22 @@ function proxied(url, ref) {
 
 async function playOrRead(url, preSniff, preFetch, label, idx) {
   const c = preSniff || S.src.content || {};
+  const isCms = S.src.kind === 'cms';
   try {
     if (!preSniff) {
       show('play', label || S.item?.title || '播放');
       $('#pinfo').innerHTML = '<div class="loading"><i class="spin"></i>解析播放地址…</div>';
     }
-    const r = await resolveContent(S.src, url, preFetch);
+    const r = isCms
+      ? await cmsResolve(url, { proxy: getProxy() })
+      : await resolveContent(S.src, url, preFetch);
     if (r.kind === 'image') {
       renderReader(r.images, label);
       return;
     }
     show('play', label || S.item?.title || '播放');
-    await playMedia(r.url, r.kind, url);
+    // API 源给的是 CDN 直链，本身带跨域许可，别再套一层代理（多一跳反而更慢更容易失败）
+    await playMedia(r.url, r.kind, url, isCms);
     const chs = (S.detail && S.detail.chapters) || [];
     const next = (typeof idx === 'number' && idx >= 0) ? chs[idx + 1] : null;
     $('#pinfo').innerHTML = `<h3>${esc(label || S.item?.title || '播放')}</h3>
@@ -389,16 +477,21 @@ function loadHls() {
   return hlsLoading;
 }
 
-async function playMedia(url, kind, pageUrl) {
+async function playMedia(url, kind, pageUrl, direct) {
   const v = $('#vid');
   const ref = pageUrl || S.src.home;
-  const src = proxied(url, ref);
-  const nativeHls = !!v.canPlayType('application/vnd.apple.mpegurl');
+  const src = direct ? url : proxied(url, ref);
+  const ua = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Android/i.test(ua);
+  // 注意：Chrome 对 canPlayType('application/vnd.apple.mpegurl') 也返回 "maybe"，但其实播不了。
+  // 只有 iOS / Safari 才是真原生 HLS，其余一律交给 hls.js。
+  const nativeHls = (isIOS || isSafari) && !!v.canPlayType('application/vnd.apple.mpegurl');
   v.removeAttribute('src');
   if (v._hls) { v._hls.destroy(); v._hls = null; }
 
   // m3u8 里的分片是相对路径，必须由代理重写成绝对地址才能播
-  if (kind === 'hls' && getProxy() && !/\.m3u8($|\?)/i.test(src)) {
+  if (!direct && kind === 'hls' && getProxy() && !/\.m3u8($|\?)/i.test(src)) {
     toast('提示：HLS 需要新版 Worker（会重写分片地址），请更新 worker.js');
   }
 
@@ -481,9 +574,16 @@ $('#btn-search').onclick = () => {
     setTimeout(() => { try { $('#q').focus(); } catch (e) { /* ignore */ } }, 60);
   }
 };
+let qTimer = null;
 $('#q').addEventListener('input', (e) => {
   S.query = e.target.value.trim();
   if (S.view !== 'browse') return;
+  // API 源走服务端搜索（能搜全站，不只当前页）
+  if (S.src && S.src.kind === 'cms') {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => loadPage(1, false), 450);
+    return;
+  }
   const items = S.query ? S.items.filter((it) => it.title.toLowerCase().includes(S.query.toLowerCase())) : S.items;
   renderGrid(items);
 });
@@ -492,7 +592,10 @@ $('#q-cancel').onclick = () => {
   $('#q').value = '';
   $('#searchbar').classList.add('hidden');
   document.body.classList.remove('searching');
-  if (S.view === 'browse') renderGrid(S.items);
+  if (S.view === 'browse') {
+    if (S.src && S.src.kind === 'cms') loadPage(1, false);
+    else renderGrid(S.items);
+  }
 };
 
 /* ---------------- 设置 ---------------- */
@@ -501,7 +604,7 @@ function renderSet() {
   $('#set').innerHTML = `
     <div class="sitem">
       <div class="lb">抓取代理</div>
-      <div class="ds">纯前端页面会被跨域拦截。填一个 Cloudflare Worker 地址（<code>worker/worker.js</code>，免费部署），格式 <code>https://xxx.workers.dev/?url={url}</code>。<br>不填就只能抓允许跨域的站。</div>
+      <div class="ds">纯前端页面会被跨域拦截。填一个 Cloudflare Worker 地址（<code>worker/worker.js</code>，免费部署），格式 <code>https://xxx.workers.dev/?url={url}</code>。<br>网页源、<b>API 源</b>都靠它转发；不填就只能抓允许跨域的站。</div>
       <input id="proxy-input" placeholder="https://xxx.workers.dev/?url={url}" value="${esc(proxy)}">
       <div class="row" style="margin-top:10px">
         <button class="btn" id="proxy-save">保存</button>
@@ -576,6 +679,7 @@ function renderSet() {
 
 /* ---------------- 源的 ⋯ 菜单 ---------------- */
 function openSourceCfg(s) {
+  if (s.kind === 'cms') return openCmsCfg(s);
   modal('站点 · ' + s.name, `
     <label>站点名</label>
     <input id="c-name" value="${esc(s.name)}">
@@ -614,6 +718,53 @@ function openSourceCfg(s) {
       toast('已删除');
     };
   });
+}
+
+/* ---- API 源的设置 ---- */
+function openCmsCfg(s) {
+  modal('API 源 · ' + s.name, `
+    <label>站点名</label>
+    <input id="k-name" value="${esc(s.name)}">
+    <label>接口地址</label>
+    <input id="k-api" value="${esc(s.api)}" inputmode="url" autocapitalize="off" spellcheck="false">
+    <div class="hint">改接口后分类会重新拉取。</div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="k-save">保存</button>
+      <button class="btn ghost" id="k-refresh">刷新分类</button>
+      <button class="btn danger" id="k-del">删除源</button>
+    </div>
+    <div class="hint" id="k-msg"></div>`, (body) => {
+    $('#k-save', body).onclick = async () => {
+      const api = normalizeApi($('#k-api', body).value);
+      if (!api) return toast('接口地址不能为空');
+      if (api !== s.api) { s.api = api; s.home = api; s.domain = cmsDomainOf(api); s.cats = []; }
+      s.name = $('#k-name', body).value.trim() || s.name;
+      await DB.saveSource(s);
+      closeModal();
+      await renderHome();
+      toast('已保存');
+    };
+    $('#k-refresh', body).onclick = async () => {
+      const msg = $('#k-msg', body);
+      msg.textContent = '拉取中…';
+      try {
+        s.cats = await cmsCats(s, { proxy: getProxy() });
+        await DB.saveSource(s);
+        msg.textContent = `✓ 已更新，共 ${s.cats.length} 个分类`;
+      } catch (e) { msg.textContent = '✗ ' + e.message; }
+    };
+    $('#k-del', body).onclick = async () => {
+      if (!confirm('删除「' + s.name + '」？')) return;
+      await DB.del('sources', s.id);
+      closeModal();
+      await renderHome();
+      toast('已删除');
+    };
+  });
+}
+
+function cmsDomainOf(api) {
+  try { return new URL(api).hostname; } catch (e) { return ''; }
 }
 
 /* ---------------- 导入（自动嗅探） ---------------- */
@@ -660,13 +811,60 @@ function showSniffResult(out, p) {
 
 function openImport() {
   modal('添加站点', `
-    <div class="row" style="margin-bottom:6px">
-      <button class="btn" id="m-url">网址识别</button>
+    <div class="tabs2">
+      <button class="btn" id="m-api">API 源</button>
+      <button class="btn ghost" id="m-url">网址识别</button>
       <button class="btn ghost" id="m-html">粘贴 HTML</button>
       <button class="btn ghost" id="m-json">JSON</button>
     </div>
     <div id="m-pane"></div>`, (body) => {
     const pane = $('#m-pane', body);
+    const renderApi = () => {
+      pane.innerHTML = `
+        <label>接口地址</label>
+        <input id="a-api" placeholder="https://example.com/api.php/provide/vod/" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <div class="hint">苹果CMS V10 采集接口（返回 JSON）。只填域名也行，会自动补 <code>/api.php/provide/vod/</code>。
+        <br>这类接口一般不给跨域许可，需先在「设置 → 抓取代理」填 Worker 地址。</div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="do-api">测试并添加</button></div>
+        <div id="a-out"></div>`;
+
+      $('#do-api', pane).onclick = async () => {
+        const out = $('#a-out', pane);
+        const raw = $('#a-api', pane).value.trim();
+        if (!raw) return toast('先填接口地址');
+        const api = normalizeApi(raw);
+        out.innerHTML = '<div class="loading"><i class="spin"></i>请求接口…</div>';
+        try {
+          const p = await cmsProbe(api, { proxy: getProxy() });
+          const src = p.src;
+          src.cats = p.cats;
+          out.innerHTML = `
+            <div class="hint" style="margin-top:12px">
+              ✓ 接口可用 · 分类 <b>${p.cats.length}</b> 个 ·
+              首页 <b>${p.list.items.length}</b> 条 · 共 ${p.list.pages} 页
+            </div>
+            <label>站点名</label>
+            <input id="a-name" value="${esc(src.name)}">
+            <div class="pv">${p.list.items.slice(0, 6).map((x) => `
+              <div class="p">${x.cover ? `<img src="${esc(x.cover)}" referrerpolicy="no-referrer" loading="lazy">` : ''}
+              <span>${esc(x.title)}</span></div>`).join('')}</div>
+            <div class="row" style="margin-top:12px"><button class="btn" id="a-save">保存</button></div>`;
+          $('#a-save', out).onclick = async () => {
+            src.name = $('#a-name', out).value.trim() || src.name;
+            await DB.saveSource(src);
+            closeModal();
+            await renderHome();
+            show('home');
+            toast('已添加「' + src.name + '」');
+          };
+        } catch (e) {
+          out.innerHTML = `<div class="stat err" style="text-align:left;line-height:1.7">${esc(e.message)}</div>` +
+            (e.hint === 'need-proxy'
+              ? '<div class="hint">去「设置 → 抓取代理」填 <code>https://你的worker/?url={url}</code>，保存后再回来。</div>'
+              : '<div class="hint">确认地址形如 <code>https://站点/api.php/provide/vod/</code>；不是苹果CMS 的站不会有这个接口。</div>');
+        }
+      };
+    };
     const renderUrl = () => {
       pane.innerHTML = `
         <label>列表页（必填）</label>
@@ -724,10 +922,11 @@ function openImport() {
       $('#do-html', pane).onclick = run;
     };
 
+    $('#m-api', body).onclick = renderApi;
     $('#m-url', body).onclick = renderUrl;
     $('#m-html', body).onclick = renderHtml;
     $('#m-json', body).onclick = renderJson;
-    renderUrl();
+    renderApi();
   });
 }
 
