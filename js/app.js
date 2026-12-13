@@ -1,15 +1,15 @@
 // app.js — 视图与交互。以「源」为中心：源 → 列表 → 详情 → 内容(视频/图片)
 
-import DB from './db.js?v=10';
-import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=10';
-import { fill, abs } from './match.js?v=10';
+import DB from './db.js?v=11';
+import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=11';
+import { fill, abs } from './match.js?v=11';
 import {
   compose, fetchList, fetchDetail, resolveContent, previewList,
   getProxy, setProxy, sniffList, sniffDetail, sniffContent
-} from './source.js?v=10';
+} from './source.js?v=11';
 import {
   cmsCats, cmsList, cmsDetail, cmsResolve, cmsProbe, newCmsSource, normalizeApi
-} from './cms.js?v=10';
+} from './cms.js?v=11';
 
 /* ---------------- 基础工具 ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -440,6 +440,18 @@ function buildTries(url, idx) {
   return out;
 }
 
+/* 直链能不能被浏览器直接取：先花最多 4 秒探一下 manifest。
+   不通不代表一定播不了（可能只是 HEAD/GET 探测被拦），所以调用方仍会保留直连这条。 */
+async function corsOk(u) {
+  try {
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch(u, { method: 'GET', cache: 'no-store', signal: ctl.signal });
+    clearTimeout(tm);
+    return !!r.ok;
+  } catch (e) { return false; }
+}
+
 async function playOrRead(url, preSniff, preFetch, label, idx) {
   const isCms = S.src.kind === 'cms';
   try {
@@ -464,7 +476,23 @@ async function playOrRead(url, preSniff, preFetch, label, idx) {
           renderReader(r.images, label);
           return;
         }
-        ok = await playMedia(r.url, r.kind, t.url, isCms);
+        // 直链优先（少一次代理转发），但 CDN 不给跨域许可时浏览器会直接拒；
+        // 这时必须退回代理，由 Worker 透传并重写 m3u8 里的分片地址。
+        const cands = [];
+        if (isCms) {
+          const p = getProxy();
+          cands.push({ u: r.url, direct: true });
+          if (p) {
+            cands.push({ u: r.url, direct: false });
+            if (!(await corsOk(r.url))) cands.reverse(); // 探测不通就先走代理
+          }
+        } else {
+          cands.push({ u: r.url, direct: false });
+        }
+        for (const c of cands) {
+          ok = await playMedia(c.u, r.kind, t.url, c.direct);
+          if (ok) break;
+        }
         if (ok) break;
       } catch (e) {
         lastErr = e;
@@ -524,7 +552,7 @@ async function playMedia(url, kind, pageUrl, direct) {
   if (v._hls) { try { v._hls.destroy(); } catch (e) { /* ignore */ } v._hls = null; }
 
   // m3u8 里的分片是相对路径，必须由代理重写成绝对地址才能播
-  if (!direct && kind === 'hls' && getProxy() && !/\.m3u8($|\?)/i.test(src)) {
+  if (!direct && kind === 'hls' && getProxy() && !/\.m3u8(\?|#|$)/i.test(url)) {
     toast('提示：HLS 需要新版 Worker（会重写分片地址），请更新 worker.js');
   }
 
@@ -685,7 +713,7 @@ function renderSet() {
       <button class="btn danger" id="wipe">清空所有数据</button>
     </div>
     <div class="sitem">
-      <div class="ds" style="text-align:center;opacity:.55">合集 v10 · 支持网页源 / API 源 / 粘贴 HTML</div>
+      <div class="ds" style="text-align:center;opacity:.55">合集 v11 · 支持网页源 / API 源 / 粘贴 HTML</div>
     </div>`;
 
   $('#proxy-save').onclick = () => {
