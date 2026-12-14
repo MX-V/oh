@@ -1,41 +1,56 @@
-电脑端推送 oh 阅读器（eso 改造版 v12）——操作说明
+电脑端推送 oh 阅读器（v13 · 新增 JSON 接口源）——操作说明
+
+【这一版改了什么】
+  新增 kind:"api" 通用 JSON 接口源：让 oh 能读列表/详情来自 JSON 接口的站（SPA、前后端分离）。
+  - 新文件 js/api.js（列表/详情/播放解析，JSON 路径取值）
+  - app.js / eso.js / sw.js / index.html 全部升到 v13
+  - gen.html（仓库根目录那个生成页）新增「JSON 接口模式」：贴 JSON 接口地址或粘贴 JSON 返回，
+    自动找列表数组、推字段，导出 kind:"api" 的源 JSON 或 eso:// 串，导入 oh 即用。
 
 【推哪个目录】
-  用 oh-online/push/ 这个目录，里面 15 个文件已经是干净的全套 v12。
-  不要只推 index.html！新版会 import app.js?v=12 和 eso.js?v=12，
-  线上旧 app.js 不认 eso、且线上根本没有 eso.js，只推一个会白屏。
-  必须整套覆盖。
+  用 oh-online/push/ 这个目录，里面 16 个文件是干净的全套 v13。
+  不要只推 index.html！新版会 import app.js?v=13、api.js?v=13 等，
+  只推一个会白屏或功能缺失。必须整套覆盖。
 
 【怎么推】
   方法 A（最省事，推荐）：GitHub Desktop
     1. Clone 仓库 MX-V/oh 到本地
     2. 把 push/ 里的所有文件和子目录（index.html、sw.js、manifest.webmanifest、
        icon.svg、css/、js/、worker/）复制，粘贴覆盖到 clone 出来的仓库根目录
-    3. GitHub Desktop 会列出变更：一堆 modified + 新增 js/eso.js、worker/worker.js、
-       恢复 index.html
-    4. 填 commit message（如 "eso support v12"）→ Commit → Push origin
+    3. GitHub Desktop 会列出变更：modified + 新增 js/api.js
+    4. 填 commit message（如 "json api source v13"）→ Commit → Push origin
 
   方法 B：网页版拖拽
     1. 打开 https://github.com/MX-V/oh
     2. 把 push/ 里的文件按原目录结构拖进仓库（根目录文件拖到根，
        js/ 里的拖进 js 目录，css/ 拖进 css，worker/ 拖进 worker）
     3. 拉到底 → Commit changes
-    注意：同名文件会覆盖，新增文件自动加；但目录要对齐，别把 js 文件拖到根目录。
+    注意：同名文件会覆盖，新增文件自动加；目录要对齐，别把 js 文件拖到根目录。
+
+【gen.html 也要推】
+  把 gen-push/gen.html 覆盖到仓库根目录的 gen.html（文件名保持 gen.html，别改成 index.html）。
 
 【验证】
   1. 等 1-3 分钟 Pages 重新构建
   2. Safari 打开  https://mx-v.github.io/oh/?v=13
-  3. 点右上角 + → JSON 标签，提示里出现
-     "支持三种：oh 源 JSON、eso 明文规则、eso:// 压缩串" 即新版生效
-  4. 还看到旧版：关标签页重开；主屏图标的话删掉重新"添加到主屏幕"。
-     sw.js 已从 v11 升到 v12（缓存名 oh-site-v12），正常会自动破旧缓存。
+  3. 设置页底部应显示「合集 v13 · 支持网页源 / API 源 / JSON 源 / 粘贴 HTML」
+  4. ＋ → JSON 标签粘贴 gen.html 生成的 kind:"api" 源 JSON → 首页出现「JSON 源」卡片 → 能出列表即成功
+  5. 还看到旧版：关标签页重开；主屏图标的话删掉重新"添加到主屏幕"。
+     sw.js 已从 v12 升到 v13（缓存名 oh-site-v13），正常会自动破旧缓存。
+
+【JSON 源怎么用】
+  1. 打开 gen.html → 目标网址填「列表 JSON 接口地址」（或把接口返回的 JSON 整段粘到底部「粘贴 HTML」框）
+  2. 分析后确认预览 → 复制 JSON（或 eso:// 串）
+  3. 回 oh → 右上角 ＋ → JSON → 粘贴导入
+  4. 若条目只有 id 没有详情链接，在 gen.html 字段表里填「详情地址模板」（如 https://site/detail/{id}）
+  注意：接口必须能直接 GET，带签名/时间戳/登录态的接口不行。
 
 【视频 m3u8】
   iPhone Safari 原生支持，一般直接能播。播不了去 设置 → 抓取代理 配 CF Worker。
   worker/worker.js 已包含在 push 里（支持 HLS 分片重写）。
 
-【push 目录清单（15 个）】
+【push 目录清单（16 个）】
   根目录：index.html  sw.js  manifest.webmanifest  icon.svg  css/style.css
-  js/：app.js cms.js db.js eso.js(新增) match.js net.js sniff.js source.js hls.min.js
+  js/：app.js api.js(新增) cms.js db.js eso.js match.js net.js sniff.js source.js hls.min.js
   worker/：worker.js
-  全部引用版本号 v=12，已做语法终检。
+  全部引用版本号 v=13，已做语法终检和核心逻辑测试。

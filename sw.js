@@ -1,12 +1,12 @@
 // sw.js — 只缓存应用外壳，源数据/图片/视频一律走网络
 // 策略：同源代码文件一律「网络优先」，失败才回退缓存。
 // 这样发版后最多刷新一次就生效，不会像 cache-first 那样卡在旧版本。
-const CACHE = 'oh-site-v12';
-const VER = '?v=12';
+const CACHE = 'oh-site-v13';
+const VER = '?v=13';
 const SHELL = [
   './', './index.html', './css/style.css' + VER,
   './js/app.js' + VER, './js/db.js' + VER, './js/net.js' + VER, './js/match.js' + VER,
-  './js/sniff.js' + VER, './js/source.js' + VER, './js/cms.js' + VER, './js/eso.js' + VER, './js/hls.min.js',
+  './js/sniff.js' + VER, './js/source.js' + VER, './js/cms.js' + VER, './js/eso.js' + VER, './js/api.js' + VER, './js/hls.min.js',
   './manifest.webmanifest', './icon.svg'
 ];
 
