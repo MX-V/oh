@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0f1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="合集">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="css/style.css?v=12">
+<title>合集</title>
+</head>
+<body>
+
+<header id="bar">
+  <button id="back" class="ico hidden" aria-label="返回">‹</button>
+  <h1 id="ttl">合集</h1>
+  <div class="acts">
+    <button id="btn-search" class="ico" aria-label="搜索">⌕</button>
+    <button id="btn-add" class="ico" aria-label="添加源">＋</button>
+  </div>
+</header>
+
+<div id="searchbar" class="searchbar hidden">
+  <input id="q" type="search" placeholder="在已加载的条目里过滤…" autocomplete="off">
+  <button id="q-cancel" class="ico">×</button>
+</div>
+
+<main id="v-home" class="view on">
+  <div id="src-list" class="slist"></div>
+  <div id="empty" class="empty hidden">
+    <div class="eico">◫</div>
+    <p>还没有站点</p>
+    <span>点右上角 ＋，粘贴一个网址就能自动识别</span>
+  </div>
+</main>
+
+<main id="v-browse" class="view">
+  <div id="cats" class="cats"></div>
+  <div id="grid" class="grid"></div>
+  <div id="gstat" class="stat"></div>
+</main>
+
+<main id="v-detail" class="view">
+  <div id="dhead" class="dhead"></div>
+  <div id="dchap" class="chaps"></div>
+  <div id="dstat" class="stat"></div>
+</main>
+
+<main id="v-play" class="view play">
+  <video id="vid" controls playsinline webkit-playsinline></video>
+  <div id="pinfo" class="pinfo"></div>
+</main>
+
+<main id="v-read" class="view read">
+  <div id="rimg" class="rimg"></div>
+</main>
+
+<main id="v-fav" class="view">
+  <div id="fav-list" class="grid"></div>
+  <div id="fav-empty" class="empty hidden"><div class="eico">☆</div><p>还没有收藏</p><span>在详情页点右上角星标</span></div>
+</main>
+
+<main id="v-set" class="view">
+  <div id="set" class="set"></div>
+</main>
+
+<nav id="tabs">
+  <button data-v="home" class="on"><b>◫</b>首页</button>
+  <button data-v="fav"><b>☆</b>收藏</button>
+  <button data-v="set"><b>⚙</b>设置</button>
+</nav>
+
+<div id="modal" class="modal hidden">
+  <div class="mbox">
+    <div class="mhead"><span id="mtitle"></span><button id="mclose" class="ico">×</button></div>
+    <div id="mbody" class="mbody"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script type="module" src="js/app.js?v=12"></script>
+</body>
+</html>
