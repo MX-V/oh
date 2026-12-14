@@ -10,7 +10,7 @@
 //   第01集$https://x/1.m3u8#第02集$https://x/2.m3u8$$$线路B$https://y/1.m3u8
 //   "#" 分集，"$$$" 分线路，与 vod_play_from 一一对应。
 
-import { grab, UA_IOS } from './net.js?v=11';
+import { grab, UA_IOS } from './net.js?v=12';
 
 const EP_SEP = '#';
 const GROUP_SEP = '$$$';

@@ -1,15 +1,16 @@
 // app.js — 视图与交互。以「源」为中心：源 → 列表 → 详情 → 内容(视频/图片)
 
-import DB from './db.js?v=11';
-import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=11';
-import { fill, abs } from './match.js?v=11';
+import DB from './db.js?v=12';
+import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=12';
+import { fill, abs } from './match.js?v=12';
 import {
   compose, fetchList, fetchDetail, resolveContent, previewList,
   getProxy, setProxy, sniffList, sniffDetail, sniffContent
-} from './source.js?v=11';
+} from './source.js?v=12';
 import {
   cmsCats, cmsList, cmsDetail, cmsResolve, cmsProbe, newCmsSource, normalizeApi
-} from './cms.js?v=11';
+} from './cms.js?v=12';
+import { parseEso } from './eso.js?v=12';
 
 /* ---------------- 基础工具 ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -960,16 +961,22 @@ function openImport() {
     };
     const renderJson = () => {
       pane.innerHTML = `
-        <label>源 JSON</label>
-        <textarea id="j-in" style="min-height:220px" placeholder='{"name":"...","list":{...}}'></textarea>
+        <label>源 JSON / eso:// 规则 / 明文 eso 规则</label>
+        <textarea id="j-in" style="min-height:220px" placeholder='{"name":"...","list":{...}} 或 eso://:名称@H4sI... 或 eso 明文规则 JSON'></textarea>
+        <div class="hint" style="margin-top:6px">支持三种：oh 源 JSON、eso 明文规则、<code>eso://</code> 压缩串（eso_source 里的那种）。eso 规则会自动转成 oh 源；转换不了的字段会在顶部提示。</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="do-json">导入</button></div>`;
       $('#do-json', pane).onclick = async () => {
         try {
-          const src = JSON.parse($('#j-in', pane).value);
-          if (!src.list || !src.list.item) throw new Error('缺少 list.item');
+          const raw = $('#j-in', pane).value.trim();
+          if (!raw) return toast('先粘贴规则内容');
+          const parsed = await parseEso(raw);
+          const src = parsed.src;
+          if (!src.list || !src.list.item) throw new Error('转换后仍缺少 list.item，这条规则 oh 引擎用不了');
           src.id = src.id || ('s_' + Date.now().toString(36));
           await DB.saveSource(src);
-          closeModal(); await renderHome(); show('home'); toast('已导入');
+          closeModal(); await renderHome(); show('home');
+          const w = (parsed.warnings || []).length;
+          toast('已导入「' + src.name + '」' + (w ? ' · ' + w + ' 项字段不兼容（源 JSON 里可查 _esoRaw）' : ''));
         } catch (e) { toast('导入失败：' + e.message); }
       };
     };
