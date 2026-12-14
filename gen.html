@@ -73,15 +73,22 @@
     <div>
       <label>抓取代理</label>
       <select id="proxy">
-        <option value="allorigins">allorigins</option>
+        <option value="allorigins">allorigins（推荐）</option>
+        <option value="corsproxynet">corsproxy.net</option>
         <option value="codetabs">codetabs</option>
-        <option value="corsproxy">corsproxy.io</option>
-        <option value="thingproxy">thingproxy</option>
-        <option value="whateverorigin">whateverorigin</option>
       </select>
     </div>
   </div>
+  <label style="margin-top:10px">自建 Worker 代理（可选，最稳，优先使用）</label>
+  <input type="text" id="customProxy" placeholder="https://xxx.workers.dev/?url={url}" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <div class="hint" id="proxyHint" style="margin-top:6px"></div>
   <button id="btnAnalyze" style="margin-top:12px">分析并生成规则</button>
+  <details style="margin-top:14px">
+    <summary style="color:var(--acc2)">代理都连不上？粘贴 HTML 离线分析</summary>
+    <p>目标页在 Safari 里点「分享 → 查看源代码」复制全部源码，粘到下面；这样完全不走代理、不依赖网络。</p>
+    <textarea id="pasteHtml" placeholder="把网页 HTML 源码粘到这里..." spellcheck="false" style="height:110px"></textarea>
+    <button class="ghost blue" id="btnPasteAnalyze" style="margin-top:8px">用粘贴的 HTML 分析</button>
+  </details>
 </div>
 
 <div id="msg" class="msg"></div>
@@ -138,19 +145,48 @@
   <p><b>流程：</b>贴列表页网址 → 分析 → 若预览正确 → 下载 JSON 或复制 eso:// 串 → 导入你的阅读器。</p>
   <p><b>原理：</b>用 DOM 结构指纹找出页面里重复的列表项（小说卡片、漫画格子等），推断出标题/封面/链接的选择器。规整的服务端渲染站效果好。</p>
   <p><b>局限：</b>① 纯 JS 动态渲染的站（SPA）抓不到，会提示；② 需要登录 / 有强反爬盾的站抓不到，生成器本身也受 CORS 代理限制；③ 结构乱的站要手动微调字段规则；④ 生成的规则是半自动推断，预览对上才算成功，别盲信。</p>
-  <p><b>关于代理：</b>浏览器有跨域限制，必须经公共 CORS 代理转发请求。若某代理失败，换另一个试试。公共代理出口 IP 不固定，遇到 403 属正常。</p>
+  <p><b>关于代理：</b>浏览器有跨域限制，必须经代理转发。优先级：① 你在「自建 Worker 代理」填的地址（建议填 oh 设置里那个 Worker，同一域名会自动读取）→ ② 下拉选的公共代理 → ③ 其他公共代理逐个回退。公共代理在大陆网络下经常连不上/失效，遇到「全部代理失败」时最稳的办法是填自建 Worker 或直接用「粘贴 HTML 离线分析」。出口 IP 不固定，遇到 403 属正常。</p>
 </details>
 
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
+// 公共代理：corsproxy.io / cors.lol 已改收费(401)，thingproxy/whateverorigin 已停运，故移除。
+// 实测 2026-12：allorigins/get 可用(200)、corsproxy.net 可用(200)、codetabs 挂(521)。
 const PROXY = {
-  allorigins:     u => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u),
-  codetabs:       u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
-  corsproxy:      u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
-  thingproxy:     u => 'https://thingproxy.freeboard.io/fetch/' + u,
-  whateverorigin: u => 'https://www.whateverorigin.org/get?url=' + encodeURIComponent(u),
+  allorigins:    u => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u),
+  corsproxynet:  u => 'https://corsproxy.net/?url=' + encodeURIComponent(u),
+  codetabs:      u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
 };
+// 自建 Worker 代理：把 {url} 占位符替换成目标地址（兼容 oh 设置里的写法）
+function workerUrl(tpl, target){
+  tpl = String(tpl||'').trim();
+  if(!tpl) return '';
+  return tpl.includes('{url}')
+    ? tpl.replace('{url}', encodeURIComponent(target))
+    : tpl + (tpl.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(target);
+}
+// 代理优先级：用户填的自建 Worker > oh 里已保存的 Worker > 下拉选的 > 其他公共代理
+function proxyOrder(selected){
+  const order=[];
+  const custom=($('customProxy')?.value||'').trim();
+  if(custom) order.push({k:'custom', tpl:custom});
+  try{
+    const oh=localStorage.getItem('oh.proxy')||'';
+    if(oh && oh!==custom) order.push({k:'oh-worker', tpl:oh});
+  }catch(e){}
+  if(selected && PROXY[selected]) order.push({k:selected});
+  for(const k of ['allorigins','corsproxynet','codetabs']) if(k!==selected && !order.some(x=>x.k===k)) order.push({k});
+  return order;
+}
+function refreshProxyHint(){
+  let oh=''; try{ oh=localStorage.getItem('oh.proxy')||''; }catch(e){}
+  const custom=($('customProxy')?.value||'').trim();
+  const h=$('proxyHint');
+  if(custom) h.textContent='将优先使用你填的自建代理';
+  else if(oh) h.textContent='已自动读取 oh 设置里的 Worker 代理（将优先使用）；留空上面输入框即可';
+  else h.textContent='提示：oh 设置里若配过 Worker 代理，会自动读取。公共代理在手机网络下常失效。';
+}
 const IMG_ATTRS = ['data-src','data-original','data-original-src','data-url','original','src','data-lazy-src','data-echo','lazy-src','data-srcset'];
 const NOISE = ['nav','menu','footer','header','sidebar','pagination','breadcrumb','comment','related','tag','link','advert','banner'];
 const LIST_HINT = ['list','item','comic','manga','book','chapter','post','entry','card','grid','thumb','video','result','catalog','content','article'];
@@ -159,26 +195,29 @@ let state = { html:'', finalUrl:'', siteName:'', cands:[], chosen:0, fields:{}, 
 function msg(text, type){ const m=$('msg'); m.className='msg '+(type||'ok'); m.textContent=text||''; if(!text) m.className='msg'; }
 function loading(on, text){ const b=$('btnAnalyze'); if(on){ b.disabled=true; b.innerHTML='<span class="spinner"></span>'+(text||'分析中...'); } else { b.disabled=false; b.textContent='分析并生成规则'; } }
 
-// ---------- 抓取（多代理回退） ----------
+// ---------- 抓取（多代理回退：自建 Worker > oh Worker > 公共代理） ----------
 async function fetchText(url, proxyKey){
-  const keys = proxyKey && PROXY[proxyKey] ? [proxyKey, 'allorigins','codetabs','corsproxy'] : ['allorigins','codetabs','corsproxy'];
-  let lastErr='';
-  for(const k of keys){
+  const order = proxyOrder(proxyKey);
+  const errs=[];
+  for(const item of order){
+    const k=item.k;
     try{
+      const target = (k==='custom'||k==='oh-worker') ? workerUrl(item.tpl, url) : PROXY[k](url);
+      if(!target) throw new Error('未配置');
       const ctl = new AbortController();
       const timer = setTimeout(()=>ctl.abort(), 25000);
-      const res = await fetch(PROXY[k](url), {signal:ctl.signal, cache:'no-store'});
+      const res = await fetch(target, {signal:ctl.signal, cache:'no-store'});
       clearTimeout(timer);
       if(!res.ok) throw new Error('HTTP '+res.status);
       let txt = await res.text();
-      if(k==='allorigins' || k==='whateverorigin'){
+      if(k==='allorigins'){
         try{ const j=JSON.parse(txt); txt=j.contents||''; }catch(e){}
       }
       if(!txt || txt.length<120) throw new Error('内容过短('+(txt||'').length+')，可能被拦截');
       return txt;
-    }catch(e){ lastErr = k+': '+(e.message||e); }
+    }catch(e){ errs.push(k+': '+(e.message||e)); }
   }
-  throw new Error('全部代理失败。'+lastErr);
+  throw new Error('全部代理失败（'+errs.join('；')+'）。建议填自建 Worker 代理，或用「粘贴 HTML 离线分析」。');
 }
 
 // ---------- DOM 工具 ----------
@@ -451,33 +490,47 @@ async function toEsoString(rule, name){
 }
 
 // ---------- 主流程 ----------
+function analyzeHTML(html, url){
+  const doc=parseDOM(html);
+  state.html=html; state.doc=doc; state.finalUrl=url; state.siteName=guessSiteName(doc, url);
+  const cands=findCandidates(doc, 5);
+  state.cands=cands; state.chosen=0;
+  if(!cands.length){
+    msg('没识别出明显列表结构。可能是纯 JS 渲染站或结构特殊，可试试手动填字段。','warn');
+    state.fields={discoverList:'',discoverName:'',discoverCover:'',discoverResult:''};
+  }else{
+    const inf=inferFields(cands[0].els, url);
+    state.fields=Object.assign({discoverList:'@css:'+cands[0].selector}, inf.fields);
+    state.pageTpl=inf.pageTpl;
+  }
+  $('siteInfo').innerHTML='<span class="pill">'+esc(state.siteName)+'</span><span class="pill">'+esc(url)+'</span>'+(state.pageTpl?'<span class="pill">检测到分页</span>':'');
+  renderCands(); renderFields(); buildRule(); renderPreview();
+  $('result').style.display='block';
+  $('detailUrl').value = (state.fields.discoverResult? previewList()[0]?.url : '') || '';
+  msg('分析完成。若预览正确，拉到底部导出。','ok');
+}
 $('btnAnalyze').addEventListener('click', async ()=>{
   const url=$('url').value.trim();
   if(!/^https?:\/\//i.test(url)){ msg('请填完整网址（以 http:// 或 https:// 开头）','err'); return; }
   msg(''); loading(true); $('result').style.display='none';
   try{
     const html=await fetchText(url, $('proxy').value);
-    const doc=parseDOM(html);
-    state.html=html; state.doc=doc; state.finalUrl=url; state.siteName=guessSiteName(doc, url);
-    const cands=findCandidates(doc, 5);
-    state.cands=cands; state.chosen=0;
-    if(!cands.length){
-      msg('没识别出明显列表结构。可能是纯 JS 渲染站或结构特殊，可试试手动填字段。','warn');
-      state.fields={discoverList:'',discoverName:'',discoverCover:'',discoverResult:''};
-    }else{
-      const inf=inferFields(cands[0].els, url);
-      state.fields=Object.assign({discoverList:'@css:'+cands[0].selector}, inf.fields);
-      state.pageTpl=inf.pageTpl;
-    }
-    $('siteInfo').innerHTML='<span class="pill">'+esc(state.siteName)+'</span><span class="pill">'+esc(url)+'</span>'+(state.pageTpl?'<span class="pill">检测到分页</span>':'');
-    renderCands(); renderFields(); buildRule(); renderPreview();
-    $('result').style.display='block';
-    $('detailUrl').value = (state.fields.discoverResult? previewList()[0]?.url : '') || '';
-    loading(false); msg('分析完成。若预览正确，拉到底部导出。','ok');
+    loading(false); analyzeHTML(html, url);
   }catch(e){
     loading(false); msg('分析失败：'+e.message,'err');
   }
 });
+$('btnPasteAnalyze').addEventListener('click', ()=>{
+  const html=$('pasteHtml').value.trim();
+  if(html.length<120){ msg('粘贴内容太短（'+(html||'').length+' 字符），请复制完整网页源码','err'); return; }
+  const url=$('url').value.trim();
+  if(!/^https?:\/\//i.test(url)){ msg('粘贴模式仍需在上方「目标网址」填上该页面的真实网址（用来生成 host 和补全相对链接）','err'); return; }
+  msg(''); loading(true); $('result').style.display='none';
+  try{ loading(false); analyzeHTML(html, url); msg('分析完成（离线粘贴源）。若封面/链接为相对路径可能补不全，生成后核对一下预览。','ok'); }
+  catch(e){ loading(false); msg('分析失败：'+e.message,'err'); }
+});
+refreshProxyHint();
+$('customProxy').addEventListener('input', refreshProxyHint);
 
 function esc(s){ const d=document.createElement('div'); d.textContent=s||''; return d.innerHTML; }
 function renderCands(){
