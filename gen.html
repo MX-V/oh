@@ -82,6 +82,8 @@
   <label style="margin-top:10px">自建 Worker 代理（可选，最稳，优先使用）</label>
   <input type="text" id="customProxy" placeholder="https://xxx.workers.dev/?url={url}" autocapitalize="off" autocomplete="off" spellcheck="false">
   <div class="hint" id="proxyHint" style="margin-top:6px"></div>
+  <button class="ghost" id="btnTestProxy" style="margin-top:8px">一键测试哪个代理能用</button>
+  <div class="hint" id="testResult" style="margin-top:6px"></div>
   <button id="btnAnalyze" style="margin-top:12px">分析并生成规则</button>
   <details style="margin-top:14px">
     <summary style="color:var(--acc2)">代理都连不上？粘贴 HTML 离线分析</summary>
@@ -166,14 +168,17 @@ function workerUrl(tpl, target){
     ? tpl.replace('{url}', encodeURIComponent(target))
     : tpl + (tpl.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(target);
 }
-// 代理优先级：用户填的自建 Worker > oh 里已保存的 Worker > 下拉选的 > 其他公共代理
+// 已知失效/收费的代理特征（会 401/计费，遇到就跳过）
+const DEAD_PROXY=/corsproxy\.io|cors\.lol|thingproxy|whateverorigin|thingproxy\.freeboard/i;
+function isDead(tpl){ return DEAD_PROXY.test(String(tpl||'')); }
+// 代理优先级：用户填的自建 Worker > oh 里已保存的 Worker > 下拉选的 > 其他公共代理（失效地址自动跳过）
 function proxyOrder(selected){
   const order=[];
   const custom=($('customProxy')?.value||'').trim();
-  if(custom) order.push({k:'custom', tpl:custom});
+  if(custom && !isDead(custom)) order.push({k:'custom', tpl:custom});
   try{
     const oh=localStorage.getItem('oh.proxy')||'';
-    if(oh && oh!==custom) order.push({k:'oh-worker', tpl:oh});
+    if(oh && oh!==custom && !isDead(oh)) order.push({k:'oh-worker', tpl:oh});
   }catch(e){}
   if(selected && PROXY[selected]) order.push({k:selected});
   for(const k of ['allorigins','corsproxynet','codetabs']) if(k!==selected && !order.some(x=>x.k===k)) order.push({k});
@@ -183,9 +188,35 @@ function refreshProxyHint(){
   let oh=''; try{ oh=localStorage.getItem('oh.proxy')||''; }catch(e){}
   const custom=($('customProxy')?.value||'').trim();
   const h=$('proxyHint');
-  if(custom) h.textContent='将优先使用你填的自建代理';
-  else if(oh) h.textContent='已自动读取 oh 设置里的 Worker 代理（将优先使用）；留空上面输入框即可';
-  else h.textContent='提示：oh 设置里若配过 Worker 代理，会自动读取。公共代理在手机网络下常失效。';
+  let deadNotice='';
+  if((custom && isDead(custom)) || (oh && isDead(oh))) deadNotice='检测到已失效/收费代理（corsproxy.io 等会 401），已自动跳过。';
+  if(custom && isDead(custom)) h.textContent=deadNotice+'请换成你的 Worker 地址。';
+  else if(custom) h.textContent='将优先使用你填的自建代理。';
+  else if(oh && isDead(oh)) h.textContent=deadNotice+'oh 设置里的旧代理已失效，请到 oh「设置」换成可用 Worker，或在此填新地址。';
+  else if(oh) h.textContent='已自动读取 oh 设置里的 Worker 代理（将优先使用）。';
+  else h.textContent='oh 设置里若配过 Worker 代理会自动读取；公共代理在手机网络下常失效，建议先点上方按钮测试。';
+}
+// 一键测试：逐个真实请求小页面，显示每个代理状态
+async function testProxies(){
+  const box=$('testResult');
+  const order=proxyOrder($('proxy').value);
+  const ignore=['allorigins','corsproxynet','codetabs'].filter(k=>k!==$('proxy').value); // 只测主要的，别太久
+  const main=order.filter(x=>!ignore.includes(x.k));
+  box.textContent='测试中，请稍候…';
+  const lines=[];
+  const probe='https://example.com/';
+  for(const item of main){
+    try{
+      const target=(item.k==='custom'||item.k==='oh-worker') ? workerUrl(item.tpl, probe) : PROXY[item.k](probe);
+      const ctl=new AbortController(); const timer=setTimeout(()=>ctl.abort(),12000);
+      const res=await fetch(target,{signal:ctl.signal,cache:'no-store'}); clearTimeout(timer);
+      let txt=await res.text();
+      if(item.k==='allorigins'){ try{ txt=JSON.parse(txt).contents||''; }catch(e){} }
+      lines.push((res.ok&&txt.length>100?'OK':'FAIL')+'  '+item.k+'  (HTTP '+res.status+', '+txt.length+'B)');
+    }catch(e){ lines.push('FAIL  '+item.k+'  ('+(e.message||e)+')'); }
+    box.textContent=lines.join('\n');
+  }
+  box.textContent=lines.join('\n')+'\n—— 凡 OK 的就能用；全 FAIL 说明这台设备到公共代理都不通，请填自建 Worker 或用粘贴 HTML。';
 }
 const IMG_ATTRS = ['data-src','data-original','data-original-src','data-url','original','src','data-lazy-src','data-echo','lazy-src','data-srcset'];
 const NOISE = ['nav','menu','footer','header','sidebar','pagination','breadcrumb','comment','related','tag','link','advert','banner'];
@@ -519,6 +550,11 @@ $('btnAnalyze').addEventListener('click', async ()=>{
   }catch(e){
     loading(false); msg('分析失败：'+e.message,'err');
   }
+});
+$('btnTestProxy').addEventListener('click', async (e)=>{
+  const b=e.currentTarget; b.disabled=true; const old=b.textContent; b.textContent='测试中…';
+  try{ await testProxies(); }catch(err){ $('testResult').textContent='测试出错：'+(err.message||err); }
+  b.disabled=false; b.textContent=old;
 });
 $('btnPasteAnalyze').addEventListener('click', ()=>{
   const html=$('pasteHtml').value.trim();
