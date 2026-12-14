@@ -2,86 +2,562 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#0f1116">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="合集">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="css/style.css?v=11">
-<title>合集</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1a1a">
+<title>eso 规则生成器</title>
+<style>
+  :root{--bg:#121212;--card:#1e1e1e;--card2:#262626;--fg:#e8e8e8;--sub:#9a9a9a;--line:#333;--acc:#4caf50;--acc2:#2196f3;--warn:#ff9800;--err:#f44336;--code:#0d0d0d}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);font-size:15px;line-height:1.55;padding:16px;max-width:820px;margin:0 auto;-webkit-font-smoothing:antialiased}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:16px;margin:22px 0 10px;padding-left:9px;border-left:3px solid var(--acc)}
+  .sub{color:var(--sub);font-size:13px;margin-bottom:18px}
+  input,select,textarea,button{font-family:inherit;font-size:15px}
+  input[type=url],input[type=text]{width:100%;background:var(--card2);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:11px 12px;outline:none}
+  input[type=url]:focus,input[type=text]:focus{border-color:var(--acc)}
+  select{background:var(--card2);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:10px;width:100%}
+  .row{display:flex;gap:10px;margin-bottom:10px}
+  .row>*{flex:1;min-width:0}
+  label{display:block;font-size:13px;color:var(--sub);margin-bottom:5px}
+  button{background:var(--acc);color:#fff;border:0;border-radius:9px;padding:12px 16px;font-weight:600;cursor:pointer;width:100%}
+  button:active{opacity:.82}
+  button.ghost{background:var(--card2);color:var(--fg);border:1px solid var(--line)}
+  button.blue{background:var(--acc2)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+  .msg{padding:10px 12px;border-radius:8px;font-size:13px;margin:8px 0;display:none}
+  .msg.err{display:block;background:#3a1c1c;color:#ffb4b4;border:1px solid #6b2b2b}
+  .msg.warn{display:block;background:#3a2e18;color:#ffd18a;border:1px solid #6b5220}
+  .msg.ok{display:block;background:#1b3320;color:#a8e6b0;border:1px solid #2f5e38}
+  .cand{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  .chip{background:var(--card2);border:1px solid var(--line);border-radius:18px;padding:6px 13px;font-size:13px;cursor:pointer;color:var(--sub)}
+  .chip.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:middle}
+  td:first-child{width:34%;color:var(--sub)}
+  td input{padding:8px;font-size:13px}
+  .hint{font-size:12px;color:var(--sub);margin:6px 0}
+  .preview{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:9px;margin-top:10px}
+  .pv{background:var(--card2);border-radius:9px;overflow:hidden;border:1px solid var(--line)}
+  .pv img{width:100%;height:88px;object-fit:cover;background:#000;display:block}
+  .pv .t{font-size:12px;padding:6px 7px;line-height:1.3;max-height:34px;overflow:hidden}
+  textarea{width:100%;height:200px;background:var(--code);color:#b8e0b8;border:1px solid var(--line);border-radius:9px;padding:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.45;resize:vertical}
+  details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:14px 0}
+  summary{cursor:pointer;font-weight:600;font-size:14px}
+  details p,details li{font-size:13px;color:var(--sub)}
+  .pill{display:inline-block;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--sub);margin-right:5px}
+  .step{color:var(--acc);font-weight:600}
+  .loading{text-align:center;padding:18px;color:var(--sub);font-size:14px}
+  .spinner{display:inline-block;width:15px;height:15px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-3px;margin-right:7px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
 </head>
 <body>
+<h1>eso 规则生成器</h1>
+<div class="sub">贴一个网址 → 自动分析页面结构 → 生成 eso / any-reader 可用的规则 JSON。纯前端跑在浏览器里，iPhone Safari 加主屏即可用。</div>
 
-<header id="bar">
-  <button id="back" class="ico hidden" aria-label="返回">‹</button>
-  <h1 id="ttl">合集</h1>
-  <div class="acts">
-    <button id="btn-search" class="ico" aria-label="搜索">⌕</button>
-    <button id="btn-add" class="ico" aria-label="添加源">＋</button>
+<div class="card">
+  <label>目标网址（列表页 / 发现页）</label>
+  <input type="url" id="url" placeholder="https://example.com/list" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <div class="row" style="margin-top:10px">
+    <div>
+      <label>内容类型</label>
+      <select id="ctype">
+        <option value="1">文字 / 小说</option>
+        <option value="0">图片 / 漫画</option>
+        <option value="2">视频</option>
+        <option value="3">音频</option>
+      </select>
+    </div>
+    <div>
+      <label>抓取代理</label>
+      <select id="proxy">
+        <option value="allorigins">allorigins</option>
+        <option value="codetabs">codetabs</option>
+        <option value="corsproxy">corsproxy.io</option>
+        <option value="thingproxy">thingproxy</option>
+        <option value="whateverorigin">whateverorigin</option>
+      </select>
+    </div>
   </div>
-</header>
-
-<div id="searchbar" class="searchbar hidden">
-  <input id="q" type="search" placeholder="在已加载的条目里过滤…" autocomplete="off">
-  <button id="q-cancel" class="ico">×</button>
+  <button id="btnAnalyze" style="margin-top:12px">分析并生成规则</button>
 </div>
 
-<main id="v-home" class="view on">
-  <div id="src-list" class="slist"></div>
-  <div id="empty" class="empty hidden">
-    <div class="eico">◫</div>
-    <p>还没有站点</p>
-    <span>点右上角 ＋，粘贴一个网址就能自动识别</span>
+<div id="msg" class="msg"></div>
+
+<div id="result" style="display:none">
+  <h2>1. 选择列表结构</h2>
+  <div class="card">
+    <div class="hint" id="siteInfo"></div>
+    <div class="cand" id="cands"></div>
+    <div class="hint" id="candHint"></div>
   </div>
-</main>
 
-<main id="v-browse" class="view">
-  <div id="cats" class="cats"></div>
-  <div id="grid" class="grid"></div>
-  <div id="gstat" class="stat"></div>
-</main>
+  <h2>2. 字段规则（可手动微调）</h2>
+  <div class="card">
+    <table id="fieldTable"></table>
+    <div class="hint">语法：<code>选择器@属性</code>，如 <code>.title a@text</code>、<code>img@src</code>。前缀 <code>@css:</code> 可省略。改完点“预览”生效。</div>
+    <button class="ghost" id="btnPreview" style="margin-top:8px">用当前字段预览</button>
+  </div>
 
-<main id="v-detail" class="view">
-  <div id="dhead" class="dhead"></div>
-  <div id="dchap" class="chaps"></div>
-  <div id="dstat" class="stat"></div>
-</main>
+  <h2>3. 预览结果</h2>
+  <div class="card">
+    <div id="preview" class="preview"></div>
+    <div class="hint" id="previewHint"></div>
+  </div>
 
-<main id="v-play" class="view play">
-  <video id="vid" controls playsinline webkit-playsinline></video>
-  <div id="pinfo" class="pinfo"></div>
-</main>
+  <details>
+    <summary>4. 进阶：补全章节 / 正文规则（可选）</summary>
+    <p>发现页规则通常已够用。若要让规则支持点进详情看正文，可抓第一条结果的详情页继续分析。</p>
+    <input type="url" id="detailUrl" placeholder="详情页 URL（自动填第一条结果）" style="margin:8px 0">
+    <div class="btn-grid">
+      <button class="ghost blue" id="btnChapter">抓详情页→生成章节规则</button>
+      <button class="ghost blue" id="btnContent">抓详情页→生成正文规则</button>
+    </div>
+    <div class="hint" id="detailHint"></div>
+  </details>
 
-<main id="v-read" class="view read">
-  <div id="rimg" class="rimg"></div>
-</main>
-
-<main id="v-fav" class="view">
-  <div id="fav-list" class="grid"></div>
-  <div id="fav-empty" class="empty hidden"><div class="eico">☆</div><p>还没有收藏</p><span>在详情页点右上角星标</span></div>
-</main>
-
-<main id="v-set" class="view">
-  <div id="set" class="set"></div>
-</main>
-
-<nav id="tabs">
-  <button data-v="home" class="on"><b>◫</b>首页</button>
-  <button data-v="fav"><b>☆</b>收藏</button>
-  <button data-v="set"><b>⚙</b>设置</button>
-</nav>
-
-<div id="modal" class="modal hidden">
-  <div class="mbox">
-    <div class="mhead"><span id="mtitle"></span><button id="mclose" class="ico">×</button></div>
-    <div id="mbody" class="mbody"></div>
+  <h2>5. 导出规则</h2>
+  <div class="card">
+    <div class="btn-grid" style="margin-bottom:10px">
+      <button class="ghost" id="btnJson">刷新 JSON</button>
+      <button class="ghost" id="btnDownload">下载 .json</button>
+      <button id="BtnCopyJson">复制 JSON</button>
+      <button class="blue" id="btnEso">生成 eso:// 串</button>
+    </div>
+    <textarea id="jsonOut" spellcheck="false"></textarea>
+    <div class="hint">eso:// 串是 gzip+base64 压缩后的规则，可直接贴进 eso / any-reader 导入。下面的框是压缩结果：</div>
+    <textarea id="esoOut" spellcheck="false" style="height:90px" placeholder="点“生成 eso:// 串”后出现"></textarea>
+    <button class="ghost" id="btnCopyEso" style="margin-top:8px">复制 eso:// 串</button>
   </div>
 </div>
 
-<div id="toast" class="toast hidden"></div>
+<details>
+  <summary>使用说明 / 局限</summary>
+  <p><b>流程：</b>贴列表页网址 → 分析 → 若预览正确 → 下载 JSON 或复制 eso:// 串 → 导入你的阅读器。</p>
+  <p><b>原理：</b>用 DOM 结构指纹找出页面里重复的列表项（小说卡片、漫画格子等），推断出标题/封面/链接的选择器。规整的服务端渲染站效果好。</p>
+  <p><b>局限：</b>① 纯 JS 动态渲染的站（SPA）抓不到，会提示；② 需要登录 / 有强反爬盾的站抓不到，生成器本身也受 CORS 代理限制；③ 结构乱的站要手动微调字段规则；④ 生成的规则是半自动推断，预览对上才算成功，别盲信。</p>
+  <p><b>关于代理：</b>浏览器有跨域限制，必须经公共 CORS 代理转发请求。若某代理失败，换另一个试试。公共代理出口 IP 不固定，遇到 403 属正常。</p>
+</details>
 
-<script type="module" src="js/app.js?v=11"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const PROXY = {
+  allorigins:     u => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u),
+  codetabs:       u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
+  corsproxy:      u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+  thingproxy:     u => 'https://thingproxy.freeboard.io/fetch/' + u,
+  whateverorigin: u => 'https://www.whateverorigin.org/get?url=' + encodeURIComponent(u),
+};
+const IMG_ATTRS = ['data-src','data-original','data-original-src','data-url','original','src','data-lazy-src','data-echo','lazy-src','data-srcset'];
+const NOISE = ['nav','menu','footer','header','sidebar','pagination','breadcrumb','comment','related','tag','link','advert','banner'];
+const LIST_HINT = ['list','item','comic','manga','book','chapter','post','entry','card','grid','thumb','video','result','catalog','content','article'];
+let state = { html:'', finalUrl:'', siteName:'', cands:[], chosen:0, fields:{}, doc:null, rule:null };
+
+function msg(text, type){ const m=$('msg'); m.className='msg '+(type||'ok'); m.textContent=text||''; if(!text) m.className='msg'; }
+function loading(on, text){ const b=$('btnAnalyze'); if(on){ b.disabled=true; b.innerHTML='<span class="spinner"></span>'+(text||'分析中...'); } else { b.disabled=false; b.textContent='分析并生成规则'; } }
+
+// ---------- 抓取（多代理回退） ----------
+async function fetchText(url, proxyKey){
+  const keys = proxyKey && PROXY[proxyKey] ? [proxyKey, 'allorigins','codetabs','corsproxy'] : ['allorigins','codetabs','corsproxy'];
+  let lastErr='';
+  for(const k of keys){
+    try{
+      const ctl = new AbortController();
+      const timer = setTimeout(()=>ctl.abort(), 25000);
+      const res = await fetch(PROXY[k](url), {signal:ctl.signal, cache:'no-store'});
+      clearTimeout(timer);
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      let txt = await res.text();
+      if(k==='allorigins' || k==='whateverorigin'){
+        try{ const j=JSON.parse(txt); txt=j.contents||''; }catch(e){}
+      }
+      if(!txt || txt.length<120) throw new Error('内容过短('+(txt||'').length+')，可能被拦截');
+      return txt;
+    }catch(e){ lastErr = k+': '+(e.message||e); }
+  }
+  throw new Error('全部代理失败。'+lastErr);
+}
+
+// ---------- DOM 工具 ----------
+function parseDOM(html){ return new DOMParser().parseFromString(html,'text/html'); }
+function stableClasses(el){
+  const out=[];
+  for(const c of (el.classList?Array.from(el.classList):[])){
+    if(c.length<2 || /\d{3,}/.test(c) || /^[a-zA-Z]\d*$/.test(c)) continue;
+    out.push(c);
+  }
+  return out;
+}
+function cssIdent(name){
+  return /^[A-Za-z_][\w-]*$/.test(name) ? name : null;
+}
+function classSel(el){
+  for(const c of stableClasses(el)){ const e=cssIdent(c); if(e) return '.'+e; }
+  for(const c of (el.classList?Array.from(el.classList):[])) if(c && c.length>1) return '[class~="'+c+'"]';
+  return '';
+}
+function isAncestor(anc, node){
+  let p=node.parentElement;
+  while(p){ if(p===anc) return true; p=p.parentElement; }
+  return false;
+}
+function genSelector(els){
+  if(!els.length) return '';
+  const t0=els[0], tag=t0.tagName.toLowerCase();
+  let common=null;
+  for(const t of els){ const cs=new Set(stableClasses(t)); common = common===null ? cs : new Set([...common].filter(x=>cs.has(x))); }
+  let itemPart=tag;
+  if(common && common.size){ const s=[...common].sort()[0]; const e=cssIdent(s); if(e) itemPart+='.'+e; }
+  let anc=t0.parentElement;
+  while(anc && !['html','body'].includes(anc.tagName.toLowerCase())){
+    if(els.every(t=>isAncestor(anc,t))) break;
+    anc=anc.parentElement;
+  }
+  let prefix='';
+  if(anc && !['html','body'].includes(anc.tagName.toLowerCase())){
+    if(anc.id && cssIdent(anc.id)) prefix='#'+cssIdent(anc.id)+' ';
+    else { const cs=stableClasses(anc); if(cs.length){ const e=cssIdent(cs[0]); if(e) prefix='.'+e+' '; } }
+  }
+  return (prefix+itemPart).trim();
+}
+function fingerprint(el){
+  const cls=stableClasses(el).sort().join(',');
+  const kids=Array.from(el.children).slice(0,10).map(c=>c.tagName.toLowerCase()).join(',');
+  return el.tagName.toLowerCase()+'|'+cls+'|'+kids;
+}
+function textLen(el){ return (el.textContent||'').replace(/\s+/g,' ').trim().length; }
+
+// ---------- 候选发现与评分 ----------
+function scoreGroup(els){
+  const n=els.length;
+  if(n<3 || n>300) return -999;
+  let score=0;
+  const parents={};
+  els.forEach(t=>{ parents[t.parentElement]=(parents[t.parentElement]||0)+1; });
+  const top=Math.max(...Object.values(parents));
+  if(top>=n*0.8) score+=3; else if(top>=n*0.5) score+=1.5;
+  const withA=els.filter(t=>t.querySelector('a[href]')).length;
+  if(withA>=n*0.8) score+=3; else if(withA>=n*0.5) score+=1.5;
+  const withImg=els.filter(t=>t.querySelector('img')).length;
+  if(withImg>=n*0.6) score+=3; else if(withImg>=n*0.3) score+=1.5;
+  const avg=els.reduce((s,t)=>s+textLen(t),0)/n;
+  if(avg>=4 && avg<=200) score+=2; else if(avg>200) score+=0.5;
+  const hrefs=new Set();
+  els.slice(0,30).forEach(t=>{ const a=t.querySelector('a[href]'); if(a) hrefs.add(a.getAttribute('href')); });
+  if(hrefs.size>=Math.min(n,10)*0.8) score+=1.5;
+  const sel=genSelector(els).toLowerCase();
+  if(LIST_HINT.some(h=>sel.includes(h))) score+=2;
+  if(NOISE.some(h=>sel.includes(h))) score-=2.5;
+  if(withImg===0 && avg<12 && withA>=n*0.9) score-=2;
+  return score;
+}
+function findCandidates(doc, topN){
+  const groups={};
+  Array.from(doc.querySelectorAll('*')).forEach(el=>{
+    if(['script','style','noscript','svg','path','br','hr'].includes(el.tagName.toLowerCase())) return;
+    const fp=fingerprint(el);
+    (groups[fp]=groups[fp]||[]).push(el);
+  });
+  const scored=[];
+  for(const fp in groups){
+    const s=scoreGroup(groups[fp]);
+    if(s>0) scored.push({score:s, els:groups[fp]});
+  }
+  scored.sort((a,b)=>b.score-a.score);
+  const seen=new Set(), out=[];
+  for(const it of scored){
+    const sel=genSelector(it.els);
+    if(seen.has(sel)) continue;
+    seen.add(sel);
+    out.push({score:Math.round(it.score*10)/10, selector:sel, count:it.els.length, els:it.els});
+    if(out.length>=topN) break;
+  }
+  return out;
+}
+
+// ---------- 字段推断 ----------
+function pickImg(el){
+  const imgs=el.querySelectorAll('img');
+  if(!imgs.length) return {el:null, src:''};
+  let best=null, bestSrc='';
+  imgs.forEach(im=>{
+    let src='';
+    for(const a of IMG_ATTRS){ const v=im.getAttribute(a); if(v){ src=v.trim(); break; } }
+    if(src && (!bestSrc || src.length>bestSrc.length)){ best=im; bestSrc=src; }
+  });
+  return {el:best, src:bestSrc};
+}
+function guessImgAttr(el){
+  for(const a of IMG_ATTRS){ if(el && el.getAttribute(a) && el.getAttribute(a).trim()) return a; }
+  return 'src';
+}
+function relSelector(root, el){
+  const parts=[]; let cur=el;
+  while(cur && cur!==root){
+    let seg=cur.tagName.toLowerCase();
+    const cs=stableClasses(cur);
+    if(cs.length){ const e=cssIdent(cs[0]); if(e) seg+='.'+e; }
+    parts.unshift(seg); cur=cur.parentElement;
+  }
+  return parts.join(' ');
+}
+function inferFields(els, baseUrl){
+  const first=els[0];
+  const anchors=Array.from(first.querySelectorAll('a[href]'));
+  const img=pickImg(first);
+  // 标题锚点：优先"有文字且不含图片"的 a，避免命中纯封面空链接
+  let titleA=anchors.find(a=>textLen(a)>=2 && !a.querySelector('img'));
+  if(!titleA) titleA=anchors.find(a=>textLen(a)>=2);
+  if(!titleA) titleA=anchors[0];
+  const f={};
+  if(titleA){
+    const rs=relSelector(first, titleA);
+    const at=(titleA.getAttribute('title')||'').trim();
+    f.discoverName = at.length>2 ? rs+'@title' : rs+'@text';
+    f.discoverResult = rs+'@href';
+  } else if(img.el && (img.el.getAttribute('alt')||'').trim()){
+    f.discoverName = relSelector(first, img.el)+'@alt';
+  } else {
+    f.discoverName = 'text';
+  }
+  if(img.el) f.discoverCover = relSelector(first, img.el)+'@'+guessImgAttr(img.el);
+  const pg=inferPagination(state.doc, baseUrl);
+  return {fields:f, pageTpl:pg.tpl, pageEvidence:pg.evidence};
+}
+function inferPagination(doc, baseUrl){
+  const nextWords=['下一页','下页','next','›','»','>','后一页'];
+  const links=Array.from(doc.querySelectorAll('a[href]'));
+  for(const a of links){
+    const label=(a.textContent||'').trim().toLowerCase();
+    const href=a.getAttribute('href')||'';
+    const isNext = nextWords.some(w=>label===w || label.endsWith(w)) || /next/i.test((a.className||'').toString());
+    const m=href.match(/([?&/]page[=/]?|\/p\/|page-)(\d+)/);
+    if(m && isNext) return {tpl:absUrl(href.slice(0,m.index+ m[1].length)+'searchPage'+href.slice(m.index+m[1].length+m[2].length), baseUrl), evidence:href};
+  }
+  for(const a of links){
+    const href=a.getAttribute('href')||'';
+    const m=href.match(/([?&]page[=/]?|\/page\/|\/p\/)(\d+)/);
+    if(m) return {tpl:absUrl(href.slice(0,m.index+m[1].length)+'searchPage'+href.slice(m.index+m[1].length+m[2].length), baseUrl), evidence:href};
+  }
+  return {tpl:'', evidence:''};
+}
+function absUrl(href, base){
+  try{ return new URL(href, base).href; }catch(e){ return href; }
+}
+function guessSiteName(doc, url){
+  let name=(doc.querySelector('title')?.textContent||'').trim();
+  name=name.replace(/[-_|·].{0,20}(漫画|小说|最新|首页|在线|阅读).*$/,'').trim();
+  if(name.length>=2 && name.length<=24) return name;
+  try{ const parts=new URL(url).hostname.split('.'); return parts.length>=2?parts[parts.length-2]:parts[0]; }catch(e){ return 'site'; }
+}
+
+// ---------- eso 字段规则预览解析（浏览器简化版） ----------
+function applyField(item, rule){
+  if(!rule) return '';
+  let r=rule.replace(/^@css:/,'').trim();
+  // 复杂表达式（@js / ## / @json / @xpath）预览时跳过，交给真实引擎
+  if(r.startsWith('@js:') || r.includes('##')) return '';
+  const at=r.lastIndexOf('@');
+  let sel=r, prop='text';
+  if(at>0){ sel=r.slice(0,at); prop=r.slice(at+1); }
+  let node=item;
+  if(sel && sel!=='this'){
+    try{ node=item.querySelector(sel); }catch(e){ return '[选择器非法]'; }
+  }
+  if(!node) return '';
+  if(prop==='text') return (node.textContent||'').replace(/\s+/g,' ').trim();
+  if(prop==='html'||prop==='innerHtml') return (node.innerHTML||'').trim();
+  if(prop==='outerHtml') return (node.outerHTML||'').trim();
+  return (node.getAttribute(prop)||'').trim();
+}
+function previewList(){
+  const sel=(state.fields.discoverList||'').replace(/^@css:/,'').trim();
+  let items=[];
+  try{ items=Array.from(state.doc.querySelectorAll(sel)); }catch(e){ $('previewHint').textContent='列表选择器非法：'+sel; return []; }
+  const out=items.slice(0,12).map(it=>({
+    title:applyField(it, state.fields.discoverName),
+    cover:applyField(it, state.fields.discoverCover),
+    url:applyField(it, state.fields.discoverResult),
+  }));
+  $('previewHint').textContent = items.length? ('共匹配 '+items.length+' 项，显示前 '+out.length+' 项'):('0 项匹配，检查列表选择器');
+  return out;
+}
+function renderPreview(){
+  const box=$('preview'); box.innerHTML='';
+  const data=previewList();
+  data.forEach(d=>{
+    const div=document.createElement('div'); div.className='pv';
+    const img=document.createElement('img');
+    if(d.cover) img.src=absUrl(d.cover, state.finalUrl);
+    img.onerror=()=>{ img.style.display='none'; };
+    const t=document.createElement('div'); t.className='t'; t.textContent=d.title||'(无标题)';
+    div.appendChild(img); div.appendChild(t); box.appendChild(div);
+  });
+  return data;
+}
+
+// ---------- 字段表渲染 ----------
+const FIELD_LABELS={discoverList:'列表项选择器',discoverName:'标题',discoverCover:'封面',discoverResult:'详情链接',chapterList:'章节列表',chapterName:'章节名',chapterResult:'正文链接',contentItems:'正文'};
+function renderFields(){
+  const t=$('fieldTable'); t.innerHTML='';
+  for(const key of Object.keys(state.fields)){
+    const tr=document.createElement('tr');
+    const td1=document.createElement('td'); td1.textContent=FIELD_LABELS[key]||key;
+    const td2=document.createElement('td');
+    const inp=document.createElement('input'); inp.type='text'; inp.value=state.fields[key]; inp.dataset.key=key;
+    inp.addEventListener('input', e=>{ state.fields[key]=e.target.value; buildRule(); });
+    td2.appendChild(inp);
+    tr.appendChild(td1); tr.appendChild(td2); t.appendChild(tr);
+  }
+}
+
+// ---------- 组装 eso 规则 ----------
+function buildRule(){
+  const f=state.fields;
+  const rule={
+    name: state.siteName+' (自动)',
+    host: (()=>{ try{ return new URL(state.finalUrl).origin; }catch(e){ return ''; } })(),
+    contentType: parseInt($('ctype').value,10),
+    enableDiscover: true,
+    discoverUrl: '全部::'+(state.pageTpl || state.finalUrl),
+    discoverList: f.discoverList||'',
+    discoverName: f.discoverName||'',
+    discoverCover: f.discoverCover||'',
+    discoverResult: f.discoverResult||'',
+  };
+  if(f.chapterList) rule.chapterList=f.chapterList;
+  if(f.chapterName) rule.chapterName=f.chapterName;
+  if(f.chapterResult) rule.chapterResult=f.chapterResult;
+  if(f.contentItems) rule.contentItems=f.contentItems;
+  state.rule=rule;
+  $('jsonOut').value=JSON.stringify(rule,null,2);
+  return rule;
+}
+
+// ---------- gzip -> eso:// ----------
+async function toEsoString(rule, name){
+  const json=JSON.stringify(rule);
+  const cs=new CompressionStream('gzip');
+  const stream=new Blob([json]).stream().pipeThrough(cs);
+  const buf=await new Response(stream).arrayBuffer();
+  const bytes=new Uint8Array(buf);
+  let bin='';
+  for(let i=0;i<bytes.length;i++) bin+=String.fromCharCode(bytes[i]);
+  const b64=btoa(bin);
+  return 'eso://:'+name+'@'+b64;
+}
+
+// ---------- 主流程 ----------
+$('btnAnalyze').addEventListener('click', async ()=>{
+  const url=$('url').value.trim();
+  if(!/^https?:\/\//i.test(url)){ msg('请填完整网址（以 http:// 或 https:// 开头）','err'); return; }
+  msg(''); loading(true); $('result').style.display='none';
+  try{
+    const html=await fetchText(url, $('proxy').value);
+    const doc=parseDOM(html);
+    state.html=html; state.doc=doc; state.finalUrl=url; state.siteName=guessSiteName(doc, url);
+    const cands=findCandidates(doc, 5);
+    state.cands=cands; state.chosen=0;
+    if(!cands.length){
+      msg('没识别出明显列表结构。可能是纯 JS 渲染站或结构特殊，可试试手动填字段。','warn');
+      state.fields={discoverList:'',discoverName:'',discoverCover:'',discoverResult:''};
+    }else{
+      const inf=inferFields(cands[0].els, url);
+      state.fields=Object.assign({discoverList:'@css:'+cands[0].selector}, inf.fields);
+      state.pageTpl=inf.pageTpl;
+    }
+    $('siteInfo').innerHTML='<span class="pill">'+esc(state.siteName)+'</span><span class="pill">'+esc(url)+'</span>'+(state.pageTpl?'<span class="pill">检测到分页</span>':'');
+    renderCands(); renderFields(); buildRule(); renderPreview();
+    $('result').style.display='block';
+    $('detailUrl').value = (state.fields.discoverResult? previewList()[0]?.url : '') || '';
+    loading(false); msg('分析完成。若预览正确，拉到底部导出。','ok');
+  }catch(e){
+    loading(false); msg('分析失败：'+e.message,'err');
+  }
+});
+
+function esc(s){ const d=document.createElement('div'); d.textContent=s||''; return d.innerHTML; }
+function renderCands(){
+  const box=$('cands'); box.innerHTML='';
+  state.cands.forEach((c,i)=>{
+    const b=document.createElement('div'); b.className='chip'+(i===state.chosen?' on':'');
+    b.textContent=c.selector+' ('+c.count+')';
+    b.onclick=()=>{
+      state.chosen=i;
+      const inf=inferFields(c.els, state.finalUrl);
+      state.fields=Object.assign({discoverList:'@css:'+c.selector}, inf.fields);
+      renderCands(); renderFields(); buildRule(); renderPreview();
+      $('detailUrl').value=previewList()[0]?.url||'';
+    };
+    box.appendChild(b);
+  });
+  $('candHint').textContent = state.cands.length? '点标签切换候选；评分越高越像内容列表。':'';
+}
+
+$('btnPreview').addEventListener('click', ()=>{ buildRule(); renderPreview(); });
+$('btnJson').addEventListener('click', ()=>{ $('jsonOut').value=JSON.stringify(buildRule(),null,2); msg('JSON 已刷新','ok'); });
+$('btnDownload').addEventListener('click', ()=>{
+  const rule=buildRule();
+  const blob=new Blob([JSON.stringify(rule,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=(rule.name||'rule').replace(/[\\/:*?"<>|]/g,'_')+'.json';
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+});
+$('BtnCopyJson').addEventListener('click', async ()=>{
+  try{ await navigator.clipboard.writeText($('jsonOut').value); msg('JSON 已复制','ok'); }
+  catch(e){ $('jsonOut').select(); document.execCommand('copy'); msg('JSON 已复制','ok'); }
+});
+$('btnEso').addEventListener('click', async ()=>{
+  try{
+    const s=await toEsoString(buildRule(), state.siteName);
+    $('esoOut').value=s; msg('eso:// 串已生成','ok');
+  }catch(e){ msg('生成失败：'+e.message+'\n（iOS 16.4+ 支持 CompressionStream）','err'); }
+});
+$('btnCopyEso').addEventListener('click', async ()=>{
+  const v=$('esoOut').value; if(!v){ msg('先点“生成 eso:// 串”','warn'); return; }
+  try{ await navigator.clipboard.writeText(v); msg('eso:// 串已复制','ok'); }
+  catch(e){ $('esoOut').select(); document.execCommand('copy'); msg('eso:// 串已复制','ok'); }
+});
+
+// ---------- 进阶：章节 / 正文 ----------
+async function fetchDetail(){
+  let u=$('detailUrl').value.trim();
+  if(!u) u=previewList()[0]?.url||'';
+  if(!u){ msg('没拿到详情页 URL，请手动填一个','warn'); return null; }
+  u=absUrl(u, state.finalUrl);
+  msg(''); $('detailHint').textContent='抓取详情页中...';
+  try{ const html=await fetchText(u, $('proxy').value); $('detailHint').textContent='详情页已抓取：'+u; return {html, url:u, doc:parseDOM(html)}; }
+  catch(e){ $('detailHint').textContent='抓取失败：'+e.message; return null; }
+}
+$('btnChapter').addEventListener('click', async ()=>{
+  const d=await fetchDetail(); if(!d) return;
+  const cands=findCandidates(d.doc, 4);
+  // 章节列表偏好：链接密集、文本短
+  const ch=cands.find(c=>{ const a=c.els[0].querySelector('a[href]'); return a && textLen(c.els[0])<40; }) || cands[0];
+  if(!ch){ $('detailHint').textContent='没找到章节列表'; return; }
+  state.fields.chapterList='@css:'+ch.selector;
+  state.fields.chapterName='a@text';
+  state.fields.chapterResult='a@href';
+  renderFields(); buildRule();
+  $('detailHint').textContent='章节规则已加入（'+ch.count+' 章）。可在字段表微调。';
+});
+$('btnContent').addEventListener('click', async ()=>{
+  const d=await fetchDetail(); if(!d) return;
+  // 正文：取文本最长的块级容器
+  const blocks=Array.from(d.doc.querySelectorAll('div,article,section'));
+  let best=null, bestLen=0;
+  blocks.forEach(b=>{ const l=textLen(b); if(l>bestLen){ bestLen=l; best=b; } });
+  if(best){
+    let sel=genSelector([best]);
+    if(!sel) sel=best.tagName.toLowerCase();
+    state.fields.contentItems='@css:'+sel+'@html';
+    renderFields(); buildRule();
+    $('detailHint').textContent='正文规则已加入（文本 '+bestLen+' 字）。可在字段表微调。';
+  } else $('detailHint').textContent='没找到正文容器';
+});
+</script>
 </body>
 </html>
