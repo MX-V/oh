@@ -1,16 +1,17 @@
 // app.js — 视图与交互。以「源」为中心：源 → 列表 → 详情 → 内容(视频/图片)
 
-import DB from './db.js?v=12';
-import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=12';
-import { fill, abs } from './match.js?v=12';
+import DB from './db.js?v=13';
+import { grab, UA_IOS, buildProxyUrl, testProxy } from './net.js?v=13';
+import { fill, abs } from './match.js?v=13';
 import {
   compose, fetchList, fetchDetail, resolveContent, previewList,
   getProxy, setProxy, sniffList, sniffDetail, sniffContent
-} from './source.js?v=12';
+} from './source.js?v=13';
 import {
   cmsCats, cmsList, cmsDetail, cmsResolve, cmsProbe, newCmsSource, normalizeApi
-} from './cms.js?v=12';
-import { parseEso } from './eso.js?v=12';
+} from './cms.js?v=13';
+import { apiList, apiDetail, apiResolve, tpl as apiTpl } from './api.js?v=13';
+import { parseEso } from './eso.js?v=13';
 
 /* ---------------- 基础工具 ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -84,10 +85,10 @@ async function renderHome() {
   for (const s of S.sources) {
     const d = document.createElement('div');
     d.className = 'scard';
-    d.innerHTML = `<div class="si">${s.kind === 'cms' ? '⌁' : '◫'}</div>
+    d.innerHTML = `<div class="si">${s.kind === 'cms' || s.kind === 'api' ? '⌁' : '◫'}</div>
       <div style="flex:1;min-width:0">
         <div class="nm">${esc(s.name)}</div>
-        <div class="mt">${s.kind === 'cms' ? 'API 源' : esc(s.domain || '')} · ${(s.cats || []).length} 个分类</div>
+        <div class="mt">${s.kind === 'cms' ? 'API 源' : s.kind === 'api' ? 'JSON 源' : esc(s.domain || '')} · ${(s.cats || []).length} 个分类</div>
       </div>
       <button class="more" data-act="cfg">⋯</button>`;
     d.onclick = (e) => {
@@ -146,7 +147,7 @@ function listTpl() {
 }
 
 function hasNext() {
-  if (S.src && S.src.kind === 'cms') return S.page < (S.pages || 1);
+  if (S.src && (S.src.kind === 'cms' || S.src.kind === 'api')) return S.page < (S.pages || 1);
   return / \{page/.test(' ' + listTpl()) || !!S.nextUrl;
 }
 
@@ -160,17 +161,25 @@ async function loadPage(page, append) {
   if (!append) { $('#grid').innerHTML = ''; stat.innerHTML = '<div class="loading"><i class="spin"></i>加载中…</div>'; }
   try {
     const isCms = S.src.kind === 'cms';
+    const isApi = S.src.kind === 'api';
+    const isServer = isCms || isApi;
     const r = isCms
       ? await cmsList(S.src, {
         page,
         typeId: (S.catIdx >= 0 && S.src.cats[S.catIdx]) ? S.src.cats[S.catIdx].id : '',
         wd: S.query
       }, { proxy: getProxy() })
-      : await fetchList(S.src, page, listTpl());
+      : isApi
+        ? await apiList(S.src, {
+          page,
+          typeId: (S.catIdx >= 0 && S.src.cats[S.catIdx]) ? (S.src.cats[S.catIdx].id || S.src.cats[S.catIdx].url || '') : '',
+          wd: S.query
+        }, { proxy: getProxy() })
+        : await fetchList(S.src, page, listTpl());
     if (my !== pageSeq) return;
 
     // API 源的结果由服务端筛过了，别再本地过滤一遍
-    const items = isCms ? r.items : r.items.filter((it) => !S.query || it.title.toLowerCase().includes(S.query.toLowerCase()));
+    const items = isServer ? r.items : r.items.filter((it) => !S.query || it.title.toLowerCase().includes(S.query.toLowerCase()));
     if (append) S.items = S.items.concat(items); else S.items = items;
     S.page = page;
     S.pages = r.pages || 1;
@@ -179,10 +188,10 @@ async function loadPage(page, append) {
     renderGrid(append ? items : S.items, append);
 
     if (!S.items.length) {
-      stat.innerHTML = `<div class="stat err">${isCms && S.query
+      stat.innerHTML = `<div class="stat err">${isServer && S.query
         ? '没搜到「' + esc(S.query) + '」（这个源的接口可能不支持搜索）'
         : '这个分类下没有内容，换个分类试试'}</div>`;
-    } else if (isCms) {
+    } else if (isServer) {
       stat.textContent = `第 ${S.page}/${S.pages} 页 · 已加载 ${S.items.length} 条` + (hasNext() ? ' · 继续下滑' : '');
     } else {
       stat.textContent = `已加载 ${S.items.length} 条` + (hasNext() ? ' · 继续下滑' : '');
@@ -278,6 +287,7 @@ async function openItem(it) {
   S.item = it;
   S.detail = null;
   if (S.src && S.src.kind === 'cms') return openCmsItem(it);
+  if (S.src && S.src.kind === 'api' && S.src.api && S.src.api.detail && S.src.api.detail.url) return openApiItem(it);
   show('detail', it.title);
   $('#dhead').innerHTML = `<div class="dhead">
       <div class="cov">${it.cover ? `<img src="${esc(it.cover)}" referrerpolicy="no-referrer">` : ''}</div>
@@ -342,6 +352,28 @@ async function openCmsItem(it) {
     $('#dstat').innerHTML = `<div class="stat err">${esc(e.message)}<button class="retry" id="dretry">重试</button></div>`;
     const b = $('#dretry');
     if (b) b.onclick = () => openCmsItem(it);
+  }
+}
+
+/* ---- JSON 接口源（kind:'api'）的详情 ---- */
+async function openApiItem(it) {
+  show('detail', it.title);
+  $('#dhead').innerHTML = `<div class="dhead">
+      <div class="cov">${it.cover ? `<img src="${esc(it.cover)}" referrerpolicy="no-referrer">` : ''}</div>
+      <div class="info"><h2>${esc(it.title)}</h2><div class="intro">正在读取…</div></div>
+    </div>`;
+  $('#dchap').innerHTML = '<div class="loading"><i class="spin"></i>读取中…</div>';
+  $('#dstat').textContent = '';
+
+  try {
+    const d = await apiDetail(S.src, it, { proxy: getProxy() });
+    S.detail = d;
+    renderDetail(d);
+  } catch (e) {
+    $('#dchap').innerHTML = '';
+    $('#dstat').innerHTML = `<div class="stat err">${esc(e.message)}<button class="retry" id="dretry">重试</button></div>`;
+    const b = $('#dretry');
+    if (b) b.onclick = () => openApiItem(it);
   }
 }
 
@@ -455,6 +487,8 @@ async function corsOk(u) {
 
 async function playOrRead(url, preSniff, preFetch, label, idx) {
   const isCms = S.src.kind === 'cms';
+  const isApi = S.src.kind === 'api';
+  const isDirectKind = isCms || isApi;
   try {
     show('play', label || S.item?.title || '播放');
     $('#pinfo').innerHTML = '<div class="loading"><i class="spin"></i>解析播放地址…</div>';
@@ -472,7 +506,9 @@ async function playOrRead(url, preSniff, preFetch, label, idx) {
       try {
         r = isCms
           ? await cmsResolve(t.url, { proxy: getProxy() })
-          : await resolveContent(S.src, t.url, preFetch);
+          : isApi
+            ? await apiResolve(t.url, { proxy: getProxy() })
+            : await resolveContent(S.src, t.url, preFetch);
         if (r.kind === 'image') {
           renderReader(r.images, label);
           return;
@@ -480,7 +516,7 @@ async function playOrRead(url, preSniff, preFetch, label, idx) {
         // 直链优先（少一次代理转发），但 CDN 不给跨域许可时浏览器会直接拒；
         // 这时必须退回代理，由 Worker 透传并重写 m3u8 里的分片地址。
         const cands = [];
-        if (isCms) {
+        if (isDirectKind) {
           const p = getProxy();
           cands.push({ u: r.url, direct: true });
           if (p) {
@@ -658,7 +694,8 @@ $('#q').addEventListener('input', (e) => {
   S.query = e.target.value.trim();
   if (S.view !== 'browse') return;
   // API 源走服务端搜索（能搜全站，不只当前页）
-  if (S.src && S.src.kind === 'cms') {
+  const serverSearch = S.src && (S.src.kind === 'cms' || (S.src.kind === 'api' && /\{q\}/.test((S.src.api && S.src.api.list) || '')));
+  if (serverSearch) {
     clearTimeout(qTimer);
     qTimer = setTimeout(() => loadPage(1, false), 450);
     return;
@@ -672,7 +709,7 @@ $('#q-cancel').onclick = () => {
   $('#searchbar').classList.add('hidden');
   document.body.classList.remove('searching');
   if (S.view === 'browse') {
-    if (S.src && S.src.kind === 'cms') loadPage(1, false);
+    if (S.src && (S.src.kind === 'cms' || (S.src.kind === 'api' && /\{q\}/.test((S.src.api && S.src.api.list) || '')))) loadPage(1, false);
     else renderGrid(S.items);
   }
 };
@@ -714,7 +751,7 @@ function renderSet() {
       <button class="btn danger" id="wipe">清空所有数据</button>
     </div>
     <div class="sitem">
-      <div class="ds" style="text-align:center;opacity:.55">合集 v11 · 支持网页源 / API 源 / 粘贴 HTML</div>
+      <div class="ds" style="text-align:center;opacity:.55">合集 v13 · 支持网页源 / API 源 / JSON 源 / 粘贴 HTML</div>
     </div>`;
 
   $('#proxy-save').onclick = () => {
@@ -762,6 +799,7 @@ function renderSet() {
 /* ---------------- 源的 ⋯ 菜单 ---------------- */
 function openSourceCfg(s) {
   if (s.kind === 'cms') return openCmsCfg(s);
+  if (s.kind === 'api') return openApiCfg(s);
   modal('站点 · ' + s.name, `
     <label>站点名</label>
     <input id="c-name" value="${esc(s.name)}">
@@ -847,6 +885,41 @@ function openCmsCfg(s) {
 
 function cmsDomainOf(api) {
   try { return new URL(api).hostname; } catch (e) { return ''; }
+}
+
+/* ---- JSON 接口源（kind:'api'）的设置 ---- */
+function openApiCfg(s) {
+  const apiJson = JSON.stringify(s.api || {}, null, 2);
+  modal('JSON 源 · ' + s.name, `
+    <label>站点名</label>
+    <input id="q-name" value="${esc(s.name)}">
+    <label>接口配置（JSON）</label>
+    <textarea id="q-api" style="min-height:220px" spellcheck="false">${esc(apiJson)}</textarea>
+    <div class="hint">字段：list 列表接口模板（支持 {page} {q} {cat}）、listPath 列表数组路径、title/cover/link/id/sub 条目字段路径、linkTpl 详情地址模板、detail 详情接口配置。</div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="q-save">保存</button>
+      <button class="btn danger" id="q-del">删除源</button>
+    </div>
+    <div class="hint" id="q-msg"></div>`, (body) => {
+    $('#q-save', body).onclick = async () => {
+      let cfg;
+      try { cfg = JSON.parse($('#q-api', body).value); } catch (e) { $('#q-msg', body).textContent = '✗ JSON 格式错误：' + e.message; return; }
+      if (!cfg || !cfg.list) { $('#q-msg', body).textContent = '✗ 至少要有 list 列表接口地址'; return; }
+      s.api = cfg;
+      s.name = $('#q-name', body).value.trim() || s.name;
+      await DB.saveSource(s);
+      closeModal();
+      await renderHome();
+      toast('已保存');
+    };
+    $('#q-del', body).onclick = async () => {
+      if (!confirm('删除「' + s.name + '」？')) return;
+      await DB.del('sources', s.id);
+      closeModal();
+      await renderHome();
+      toast('已删除');
+    };
+  });
 }
 
 /* ---------------- 导入（自动嗅探） ---------------- */
@@ -971,7 +1044,8 @@ function openImport() {
           if (!raw) return toast('先粘贴规则内容');
           const parsed = await parseEso(raw);
           const src = parsed.src;
-          if (!src.list || !src.list.item) throw new Error('转换后仍缺少 list.item，这条规则 oh 引擎用不了');
+          const isJsonSrc = src.kind === 'api' && src.api && src.api.list;
+          if (!isJsonSrc && (!src.list || !src.list.item)) throw new Error('转换后仍缺少 list.item，这条规则 oh 引擎用不了');
           src.id = src.id || ('s_' + Date.now().toString(36));
           await DB.saveSource(src);
           closeModal(); await renderHome(); show('home');

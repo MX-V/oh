@@ -244,8 +244,9 @@ export async function parseEso(input) {
   try { obj = JSON.parse(text); } catch (e) { throw new Error('不是合法 JSON，也不是 eso:// 串'); }
   if (!obj || typeof obj !== 'object') throw new Error('规则内容不是对象');
 
-  // oh 原生源：有 list.item 就原样返回
+  // oh 原生源：有 list.item（网页源）或 kind:'api'（JSON 接口源）就原样返回
   if (obj.list && obj.list.item) return { src: obj, warnings: [], original: obj, native: true };
+  if (obj.kind === 'api' && obj.api && obj.api.list) return { src: obj, warnings: [], original: obj, native: true };
 
   // eso 明文规则：有 discover* / search* / chapterList 等特征字段
   if (obj.discoverList || obj.searchList || obj.chapterList || obj.discoverUrl || obj.searchUrl) {
