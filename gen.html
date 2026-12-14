@@ -55,10 +55,10 @@
 </head>
 <body>
 <h1>eso 规则生成器</h1>
-<div class="sub">贴一个网址 → 自动分析页面结构 → 生成 eso / any-reader 可用的规则 JSON。纯前端跑在浏览器里，iPhone Safari 加主屏即可用。</div>
+<div class="sub">贴一个网址或 JSON 接口 → 自动分析页面结构 → 生成 oh 可用的源 JSON / eso 规则。纯前端跑在浏览器里，iPhone Safari 加主屏即可用。</div>
 
 <div class="card">
-  <label>目标网址（列表页 / 发现页）</label>
+  <label>目标网址（列表页 / 发现页，或返回 JSON 的列表接口）</label>
   <input type="url" id="url" placeholder="https://example.com/list" autocapitalize="off" autocomplete="off" spellcheck="false">
   <div class="row" style="margin-top:10px">
     <div>
@@ -106,7 +106,7 @@
   <h2>2. 字段规则（可手动微调）</h2>
   <div class="card">
     <table id="fieldTable"></table>
-    <div class="hint">语法：<code>选择器@属性</code>，如 <code>.title a@text</code>、<code>img@src</code>。前缀 <code>@css:</code> 可省略。改完点“预览”生效。</div>
+    <div class="hint" id="fieldHint">语法：<code>选择器@属性</code>，如 <code>.title a@text</code>、<code>img@src</code>。前缀 <code>@css:</code> 可省略。改完点“预览”生效。</div>
     <button class="ghost" id="btnPreview" style="margin-top:8px">用当前字段预览</button>
   </div>
 
@@ -116,7 +116,7 @@
     <div class="hint" id="previewHint"></div>
   </div>
 
-  <details>
+  <details id="advDetails">
     <summary>4. 进阶：补全章节 / 正文规则（可选）</summary>
     <p>发现页规则通常已够用。若要让规则支持点进详情看正文，可抓第一条结果的详情页继续分析。</p>
     <input type="url" id="detailUrl" placeholder="详情页 URL（自动填第一条结果）" style="margin:8px 0">
@@ -136,7 +136,7 @@
       <button class="blue" id="btnEso">生成 eso:// 串</button>
     </div>
     <textarea id="jsonOut" spellcheck="false"></textarea>
-    <div class="hint">eso:// 串是 gzip+base64 压缩后的规则，可直接贴进 eso / any-reader 导入。下面的框是压缩结果：</div>
+    <div class="hint">eso:// 串是 gzip+base64 压缩后的规则，可直接贴进 oh 的 JSON 导入。JSON 接口源（kind:api）是 oh 专用，eso/any-reader 不认。下面的框是压缩结果：</div>
     <textarea id="esoOut" spellcheck="false" style="height:90px" placeholder="点“生成 eso:// 串”后出现"></textarea>
     <button class="ghost" id="btnCopyEso" style="margin-top:8px">复制 eso:// 串</button>
   </div>
@@ -145,8 +145,9 @@
 <details>
   <summary>使用说明 / 局限</summary>
   <p><b>流程：</b>贴列表页网址 → 分析 → 若预览正确 → 下载 JSON 或复制 eso:// 串 → 导入你的阅读器。</p>
+  <p><b>JSON 接口站：</b>目标网址填列表接口（返回 JSON），或把接口返回的 JSON 粘贴进来，工具会切到「JSON 接口模式」：自动找对象数组、推字段、生成 <code>kind:"api"</code> 的 oh 源 JSON。需先在「设置 → 抓取代理」配好 Worker，且接口必须能直接 GET 到（带签名/登录态的不行）。</p>
   <p><b>原理：</b>用 DOM 结构指纹找出页面里重复的列表项（小说卡片、漫画格子等），推断出标题/封面/链接的选择器。规整的服务端渲染站效果好。</p>
-  <p><b>局限：</b>① 纯 JS 动态渲染的站（SPA）抓不到，会提示；② 需要登录 / 有强反爬盾的站抓不到，生成器本身也受 CORS 代理限制；③ 结构乱的站要手动微调字段规则；④ 生成的规则是半自动推断，预览对上才算成功，别盲信。</p>
+  <p><b>局限：</b>① 纯 JS 动态渲染的站抓不到 HTML 时，改抓它的 JSON 接口（见上）；② 需要登录 / 有强反爬盾的站抓不到，生成器本身也受 CORS 代理限制；③ 结构乱的站要手动微调字段规则；④ 生成的规则是半自动推断，预览对上才算成功，别盲信。</p>
   <p><b>关于代理：</b>浏览器有跨域限制，必须经代理转发。优先级：① 你在「自建 Worker 代理」填的地址（建议填 oh 设置里那个 Worker，同一域名会自动读取）→ ② 下拉选的公共代理 → ③ 其他公共代理逐个回退。公共代理在大陆网络下经常连不上/失效，遇到「全部代理失败」时最稳的办法是填自建 Worker 或直接用「粘贴 HTML 离线分析」。出口 IP 不固定，遇到 403 属正常。</p>
 </details>
 
@@ -221,7 +222,7 @@ async function testProxies(){
 const IMG_ATTRS = ['data-src','data-original','data-original-src','data-url','original','src','data-lazy-src','data-echo','lazy-src','data-srcset'];
 const NOISE = ['nav','menu','footer','header','sidebar','pagination','breadcrumb','comment','related','tag','link','advert','banner'];
 const LIST_HINT = ['list','item','comic','manga','book','chapter','post','entry','card','grid','thumb','video','result','catalog','content','article'];
-let state = { html:'', finalUrl:'', siteName:'', cands:[], chosen:0, fields:{}, doc:null, rule:null };
+let state = { mode:'html', html:'', finalUrl:'', siteName:'', cands:[], chosen:0, fields:{}, doc:null, rule:null, json:null, jsonItems:[] };
 
 function msg(text, type){ const m=$('msg'); m.className='msg '+(type||'ok'); m.textContent=text||''; if(!text) m.className='msg'; }
 function loading(on, text){ const b=$('btnAnalyze'); if(on){ b.disabled=true; b.innerHTML='<span class="spinner"></span>'+(text||'分析中...'); } else { b.disabled=false; b.textContent='分析并生成规则'; } }
@@ -249,6 +250,68 @@ async function fetchText(url, proxyKey){
     }catch(e){ errs.push(k+': '+(e.message||e)); }
   }
   throw new Error('全部代理失败（'+errs.join('；')+'）。建议填自建 Worker 代理，或用「粘贴 HTML 离线分析」。');
+}
+
+// ---------- JSON 接口模式 ----------
+function jget(obj, path){
+  if(obj==null||path==null||path==='') return obj;
+  let s=String(path).trim().replace(/^\$\.?/,'');
+  if(!s) return obj;
+  let cur=obj;
+  for(const p of s.replace(/\[(\d+)\]/g,'.$1').split('.').filter(Boolean)){
+    if(cur==null) return undefined;
+    cur=cur[p];
+  }
+  return cur;
+}
+function findJsonArrays(root){
+  const out=[];
+  const walk=(v,path,depth)=>{
+    if(depth>8||v==null) return;
+    if(Array.isArray(v)){
+      const objs=v.filter(x=>x&&typeof x==='object'&&!Array.isArray(x));
+      if(objs.length && objs.length>=v.length*0.7) out.push({path:path||'(根数组)', arr:v, items:objs});
+      return;
+    }
+    if(typeof v==='object') for(const k of Object.keys(v)) walk(v[k], path?path+'.'+k:k, depth+1);
+  };
+  walk(root,'',0);
+  return out;
+}
+function scoreJsonArray(c){
+  const n=c.items.length; if(!n) return -999;
+  let score = n>=3 ? 3 : 1;
+  const keys=Object.keys(c.items[0]||{});
+  const has=(re)=>keys.some(k=>re.test(k));
+  if(has(/title|name|vod_name|book|comic|novel|subject/i)) score+=3;
+  if(has(/cover|pic|img|image|thumb|poster/i)) score+=2.5;
+  if(has(/url|link|href|detail/i)) score+=2;
+  if(has(/^id$|_id$|vod_id|vid|book_id|comic_id|aid$/i)) score+=1.5;
+  if(has(/remark|note|desc|score|year|update/i)) score+=1;
+  if(/list|items|data|result|records|rows|videos|books|comics|articles/i.test(c.path)) score+=2;
+  if(/^(config|categories|cats|types|class|nav|menu|tags)$/i.test(c.path)) score-=3;
+  return score;
+}
+function inferJsonFields(item){
+  const keys=Object.keys(item||{});
+  const pick=(re)=>keys.find(k=>re.test(k))||'';
+  const f={};
+  const tk=pick(/^(title|name|vod_name|book_name|comic_name|novel_name|subject)$/i)||pick(/title|name/i);
+  const ck=pick(/^(cover|pic|img|image|thumb|poster|vod_pic|cover_url|coverUrl)$/i)||pick(/cover|pic|img|image|thumb|poster/i);
+  const lk=pick(/^(url|link|href|detail_url|detailUrl|play_url|path)$/i)||pick(/url|link|href/i);
+  const ik=pick(/^(id|vod_id|vid|book_id|comic_id|aid|bid)$/i)||pick(/(^|_)id$/i);
+  const sk=pick(/^(remark|note|desc|description|score|year|update|status|sub)$/i);
+  if(tk) f.title=tk;
+  if(ck) f.cover=ck;
+  if(lk) f.link=lk;
+  if(ik) f.id=ik;
+  if(sk) f.sub=sk;
+  return f;
+}
+function applyJsonCand(c){
+  state.jsonItems=c.items;
+  const f0=inferJsonFields(c.items[0]);
+  state.fields={ listUrl: state.fields.listUrl||state.finalUrl, listPath: c.path, title:f0.title||'', cover:f0.cover||'', link:f0.link||'', linkTpl:'', id:f0.id||'', sub:f0.sub||'' };
 }
 
 // ---------- DOM 工具 ----------
@@ -444,6 +507,17 @@ function applyField(item, rule){
   return (node.getAttribute(prop)||'').trim();
 }
 function previewList(){
+  if(state.mode==='json' && state.jsonItems){
+    const f=state.fields;
+    const out=state.jsonItems.slice(0,12).map(it=>{
+      const v=(p)=>{ const x=p?jget(it,p):''; return x==null||typeof x==='object'?'':String(x).trim(); };
+      let url=v(f.link);
+      if(f.linkTpl) url=String(f.linkTpl).replace('{id}',encodeURIComponent(v(f.id)||url)).replace('{value}',encodeURIComponent(url));
+      return { title:v(f.title), cover:v(f.cover), url };
+    });
+    $('previewHint').textContent = state.jsonItems.length? ('接口数组 '+state.jsonItems.length+' 项，显示前 '+out.length+' 项'):'数组为空';
+    return out;
+  }
   const sel=(state.fields.discoverList||'').replace(/^@css:/,'').trim();
   let items=[];
   try{ items=Array.from(state.doc.querySelectorAll(sel)); }catch(e){ $('previewHint').textContent='列表选择器非法：'+sel; return []; }
@@ -470,7 +544,8 @@ function renderPreview(){
 }
 
 // ---------- 字段表渲染 ----------
-const FIELD_LABELS={discoverList:'列表项选择器',discoverName:'标题',discoverCover:'封面',discoverResult:'详情链接',chapterList:'章节列表',chapterName:'章节名',chapterResult:'正文链接',contentItems:'正文'};
+const FIELD_LABELS={discoverList:'列表项选择器',discoverName:'标题',discoverCover:'封面',discoverResult:'详情链接',chapterList:'章节列表',chapterName:'章节名',chapterResult:'正文链接',contentItems:'正文',
+  listUrl:'列表接口地址',listPath:'列表数组路径',title:'标题字段',cover:'封面字段',link:'链接字段',id:'ID字段',sub:'副标题字段',linkTpl:'详情地址模板（可选，{id}）'};
 function renderFields(){
   const t=$('fieldTable'); t.innerHTML='';
   for(const key of Object.keys(state.fields)){
@@ -485,7 +560,34 @@ function renderFields(){
 }
 
 // ---------- 组装 eso 规则 ----------
+function buildJsonRule(){
+  const f=state.fields;
+  const api={
+    list: f.listUrl || state.finalUrl,
+    listPath: f.listPath || '',
+    title: f.title || '',
+    cover: f.cover || '',
+    link: f.link || '',
+    id: f.id || '',
+    sub: f.sub || ''
+  };
+  if(f.linkTpl) api.linkTpl=f.linkTpl;
+  const rule={
+    id: 'a_' + Date.now().toString(36),
+    kind: 'api',
+    name: state.siteName + ' (JSON)',
+    home: (()=>{ try{ return new URL(state.finalUrl).origin; }catch(e){ return ''; } })(),
+    domain: (()=>{ try{ return new URL(state.finalUrl).hostname; }catch(e){ return ''; } })(),
+    api,
+    cats: [],
+    createdAt: Date.now()
+  };
+  state.rule=rule;
+  $('jsonOut').value=JSON.stringify(rule,null,2);
+  return rule;
+}
 function buildRule(){
+  if(state.mode==='json') return buildJsonRule();
   const f=state.fields;
   const rule={
     name: state.siteName+' (自动)',
@@ -521,7 +623,30 @@ async function toEsoString(rule, name){
 }
 
 // ---------- 主流程 ----------
+function analyzeJSON(root, url){
+  state.mode='json'; state.html=''; state.doc=null; state.json=root; state.finalUrl=url;
+  $('advDetails').style.display='none';
+  $('fieldHint').innerHTML='填 JSON 路径：<code>data.list</code> 表示数组位置；标题/封面等填条目里的字段名（如 <code>vod_name</code>）。详情地址模板用 <code>{id}</code> 占位。改完点“预览”生效。';
+  state.siteName=(()=>{ try{ const h=new URL(url).hostname.split('.'); return h.length>=2?h[h.length-2]:h[0]; }catch(e){ return 'site'; } })();
+  const scored=findJsonArrays(root).map(c=>({...c, score:scoreJsonArray(c)})).filter(c=>c.score>0).sort((a,b)=>b.score-a.score).slice(0,6);
+  state.cands=scored; state.chosen=0;
+  if(!scored.length){
+    msg('JSON 里没找到明显的对象数组，确认贴的是接口返回的列表数据。','warn');
+    state.fields={listUrl:url,listPath:'',title:'',cover:'',link:'',linkTpl:'',id:'',sub:''};
+    state.jsonItems=[];
+  }else{
+    state.fields={listUrl:url};
+    applyJsonCand(scored[0]);
+  }
+  $('siteInfo').innerHTML='<span class="pill">'+esc(state.siteName)+'</span><span class="pill">JSON 接口</span><span class="pill">'+esc(url)+'</span>';
+  renderCands(); renderFields(); buildRule(); renderPreview();
+  $('result').style.display='block';
+  msg('JSON 接口分析完成。若预览正确，拉到底部导出（生成的是 oh 的 JSON 接口源）。','ok');
+}
 function analyzeHTML(html, url){
+  state.mode='html';
+  $('advDetails').style.display='';
+  $('fieldHint').innerHTML='语法：<code>选择器@属性</code>，如 <code>.title a@text</code>、<code>img@src</code>。前缀 <code>@css:</code> 可省略。改完点“预览”生效。';
   const doc=parseDOM(html);
   state.html=html; state.doc=doc; state.finalUrl=url; state.siteName=guessSiteName(doc, url);
   const cands=findCandidates(doc, 5);
@@ -546,7 +671,13 @@ $('btnAnalyze').addEventListener('click', async ()=>{
   msg(''); loading(true); $('result').style.display='none';
   try{
     const html=await fetchText(url, $('proxy').value);
-    loading(false); analyzeHTML(html, url);
+    loading(false);
+    const t=html.trim();
+    if(t.charAt(0)==='{' || t.charAt(0)==='['){
+      let root;
+      try{ root=JSON.parse(t); }catch(e){ throw new Error('接口返回看着像 JSON 但解析失败：'+e.message); }
+      analyzeJSON(root, url);
+    }else analyzeHTML(html, url);
   }catch(e){
     loading(false); msg('分析失败：'+e.message,'err');
   }
@@ -562,7 +693,19 @@ $('btnPasteAnalyze').addEventListener('click', ()=>{
   const url=$('url').value.trim();
   if(!/^https?:\/\//i.test(url)){ msg('粘贴模式仍需在上方「目标网址」填上该页面的真实网址（用来生成 host 和补全相对链接）','err'); return; }
   msg(''); loading(true); $('result').style.display='none';
-  try{ loading(false); analyzeHTML(html, url); msg('分析完成（离线粘贴源）。若封面/链接为相对路径可能补不全，生成后核对一下预览。','ok'); }
+  try{
+    loading(false);
+    const t=html.trim();
+    if(t.charAt(0)==='{' || t.charAt(0)==='['){
+      let root;
+      try{ root=JSON.parse(t); }catch(e){ throw new Error('粘贴内容看着像 JSON 但解析失败：'+e.message); }
+      analyzeJSON(root, url);
+      msg('JSON 接口分析完成（粘贴源）。','ok');
+    }else{
+      analyzeHTML(html, url);
+      msg('分析完成（离线粘贴源）。若封面/链接为相对路径可能补不全，生成后核对一下预览。','ok');
+    }
+  }
   catch(e){ loading(false); msg('分析失败：'+e.message,'err'); }
 });
 refreshProxyHint();
@@ -573,17 +716,21 @@ function renderCands(){
   const box=$('cands'); box.innerHTML='';
   state.cands.forEach((c,i)=>{
     const b=document.createElement('div'); b.className='chip'+(i===state.chosen?' on':'');
-    b.textContent=c.selector+' ('+c.count+')';
+    b.textContent=(state.mode==='json'?c.path:c.selector)+' ('+(c.count||(c.items?c.items.length:c.els.length))+')';
     b.onclick=()=>{
       state.chosen=i;
-      const inf=inferFields(c.els, state.finalUrl);
-      state.fields=Object.assign({discoverList:'@css:'+c.selector}, inf.fields);
+      if(state.mode==='json'){
+        applyJsonCand(c);
+      }else{
+        const inf=inferFields(c.els, state.finalUrl);
+        state.fields=Object.assign({discoverList:'@css:'+c.selector}, inf.fields);
+        $('detailUrl').value=previewList()[0]?.url||'';
+      }
       renderCands(); renderFields(); buildRule(); renderPreview();
-      $('detailUrl').value=previewList()[0]?.url||'';
     };
     box.appendChild(b);
   });
-  $('candHint').textContent = state.cands.length? '点标签切换候选；评分越高越像内容列表。':'';
+  $('candHint').textContent = state.cands.length? (state.mode==='json'?'点标签切换候选数组路径；评分越高越像内容列表。':'点标签切换候选；评分越高越像内容列表。'):'';
 }
 
 $('btnPreview').addEventListener('click', ()=>{ buildRule(); renderPreview(); });
