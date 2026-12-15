@@ -73,8 +73,8 @@
     <div>
       <label>抓取代理</label>
       <select id="proxy">
-        <option value="allorigins">allorigins（推荐）</option>
-        <option value="corsproxynet">corsproxy.net</option>
+        <option value="corsproxynet">corsproxy.net（推荐）</option>
+        <option value="allorigins">allorigins</option>
         <option value="codetabs">codetabs</option>
       </select>
     </div>
@@ -155,10 +155,10 @@
 'use strict';
 const $ = id => document.getElementById(id);
 // 公共代理：corsproxy.io / cors.lol 已改收费(401)，thingproxy/whateverorigin 已停运，故移除。
-// 实测 2026-12：allorigins/get 可用(200)、corsproxy.net 可用(200)、codetabs 挂(521)。
+// 实测 2026-12：corsproxy.net 可用；allorigins 500、codetabs 521（波动），故默认顺序调为 corsproxy.net 优先
 const PROXY = {
-  allorigins:    u => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u),
   corsproxynet:  u => 'https://corsproxy.net/?url=' + encodeURIComponent(u),
+  allorigins:    u => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u),
   codetabs:      u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
 };
 // 自建 Worker 代理：把 {url} 占位符替换成目标地址（兼容 oh 设置里的写法）
@@ -182,7 +182,7 @@ function proxyOrder(selected){
     if(oh && oh!==custom && !isDead(oh)) order.push({k:'oh-worker', tpl:oh});
   }catch(e){}
   if(selected && PROXY[selected]) order.push({k:selected});
-  for(const k of ['allorigins','corsproxynet','codetabs']) if(k!==selected && !order.some(x=>x.k===k)) order.push({k});
+  for(const k of ['corsproxynet','allorigins','codetabs']) if(k!==selected && !order.some(x=>x.k===k)) order.push({k});
   return order;
 }
 function refreshProxyHint(){
@@ -228,26 +228,58 @@ function msg(text, type){ const m=$('msg'); m.className='msg '+(type||'ok'); m.t
 function loading(on, text){ const b=$('btnAnalyze'); if(on){ b.disabled=true; b.innerHTML='<span class="spinner"></span>'+(text||'分析中...'); } else { b.disabled=false; b.textContent='分析并生成规则'; } }
 
 // ---------- 抓取（多代理回退：自建 Worker > oh Worker > 公共代理） ----------
+// 编码解码（借鉴 open-yealico fetcher 的推断链）：content-type charset → <meta charset> 嗅探 → utf-8
+function decodeBytes(buf, ct){
+  let cs = (String(ct||'').match(/charset=["']?([\w-]+)/i)||[])[1] || '';
+  // 公共代理会统一回 charset=utf-8，不能盲信：先嗅 <meta charset>，它明确声明了非 utf-8（如 gbk）时以页面为准
+  const head = new TextDecoder('latin1').decode(buf.subarray(0, Math.min(buf.length, 4096)));
+  const meta = (head.match(/<meta[^>]+charset=["']?([\w-]+)/i)||[])[1] || '';
+  if(meta && !/^utf-?8$/i.test(meta)) cs = meta;
+  if(!cs) cs = meta || 'utf-8';
+  const alias = {gb2312:'gbk','gb-2312':'gbk',cp936:'gbk',utf8:'utf-8'};
+  const norm = alias[String(cs).toLowerCase()] || String(cs).toLowerCase();
+  try{ return new TextDecoder(norm).decode(buf); }
+  catch(e){ return new TextDecoder('utf-8').decode(buf); }
+}
+const sleep = ms => new Promise(r=>setTimeout(r, ms));
 async function fetchText(url, proxyKey){
   const order = proxyOrder(proxyKey);
   const errs=[];
   for(const item of order){
     const k=item.k;
-    try{
-      const target = (k==='custom'||k==='oh-worker') ? workerUrl(item.tpl, url) : PROXY[k](url);
-      if(!target) throw new Error('未配置');
+    const isAO = k==='allorigins';
+    const target = (k==='custom'||k==='oh-worker') ? workerUrl(item.tpl, url) : PROXY[k](url);
+    if(!target){ errs.push(k+': 未配置'); continue; }
+    let lastErr = null;
+    for(let attempt=0; attempt<2; attempt++){
       const ctl = new AbortController();
-      const timer = setTimeout(()=>ctl.abort(), 25000);
-      const res = await fetch(target, {signal:ctl.signal, cache:'no-store'});
-      clearTimeout(timer);
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      let txt = await res.text();
-      if(k==='allorigins'){
-        try{ const j=JSON.parse(txt); txt=j.contents||''; }catch(e){}
+      const timer = setTimeout(()=>ctl.abort(), 20000);
+      try{
+        const res = await fetch(target, {signal:ctl.signal, cache:'no-store'});
+        clearTimeout(timer);
+        if(!res.ok){
+          const e = new Error('HTTP '+res.status); e.status = res.status;
+          throw e;
+        }
+        let txt;
+        if(isAO){
+          txt = await res.text();
+          try{ const j=JSON.parse(txt); txt=j.contents||''; }catch(e){}
+        }else{
+          const buf = new Uint8Array(await res.arrayBuffer());
+          txt = decodeBytes(buf, res.headers.get('content-type'));
+        }
+        if(!txt || txt.length<120) throw new Error('内容过短('+(txt||'').length+')，可能被拦截');
+        return txt;
+      }catch(e){
+        clearTimeout(timer);
+        lastErr = e;
+        // 5xx / 网络抖动重试一次（4xx 不重试，重试也白搭）
+        if(attempt===0 && (!e.status || e.status>=500)){ await sleep(500); continue; }
+        break;
       }
-      if(!txt || txt.length<120) throw new Error('内容过短('+(txt||'').length+')，可能被拦截');
-      return txt;
-    }catch(e){ errs.push(k+': '+(e.message||e)); }
+    }
+    errs.push(k+': '+(lastErr && (lastErr.message||lastErr) || lastErr));
   }
   throw new Error('全部代理失败（'+errs.join('；')+'）。建议填自建 Worker 代理，或用「粘贴 HTML 离线分析」。');
 }
@@ -385,6 +417,8 @@ function scoreGroup(els){
   if(LIST_HINT.some(h=>sel.includes(h))) score+=2;
   if(NOISE.some(h=>sel.includes(h))) score-=2.5;
   if(withImg===0 && avg<12 && withA>=n*0.9) score-=2;
+  // 数量加分（借鉴 gen-rule 的「5~60 条才算列表」）：4 个导航项不该和 24 条内容同分
+  if(n>=5 && n<=60) score+=2; else if(n>60 && n<=200) score+=1;
   return score;
 }
 function findCandidates(doc, topN){
@@ -399,7 +433,7 @@ function findCandidates(doc, topN){
     const s=scoreGroup(groups[fp]);
     if(s>0) scored.push({score:s, els:groups[fp]});
   }
-  scored.sort((a,b)=>b.score-a.score);
+  scored.sort((a,b)=> b.score-a.score || b.els.length-a.els.length);
   const seen=new Set(), out=[];
   for(const it of scored){
     const sel=genSelector(it.els);
